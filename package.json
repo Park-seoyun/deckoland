@@ -1,0 +1,18 @@
+{
+  "dependencies": {
+    "ws": "^8.23.1"
+  },
+  "name": "decko-village",
+  "version": "0.4.0",
+  "scripts": {
+    "dev": "node preview.cjs",
+    "start": "node preview.cjs",
+    "test": "node server-test.cjs",
+    "build": "node build.cjs",
+    "dev:node": "node server.cjs",
+    "test:durable": "node durable-test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.172.1"
+  }
+}
