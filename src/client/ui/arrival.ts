@@ -1,0 +1,155 @@
+import { PLAYABLE_DECKOS, ROOM_PATTERN } from '../../shared/content';
+import type { Game } from '../app';
+import { connect, type NetHooks } from '../net';
+import type { PropsPainter } from '../render/props';
+import { buttonEl, canvasEl, el, inputEl } from './dom';
+
+const NAMES = ['빨강', '노랑', '파랑', '초록'];
+
+export function inviteCode(raw: string): string {
+  const value = raw.trim();
+  if (ROOM_PATTERN.test(value)) return value.toLowerCase();
+  try {
+    const url = new URL(value);
+    const code = new URLSearchParams(url.hash.slice(1)).get('space') ?? '';
+    return ROOM_PATTERN.test(code) ? code.toLowerCase() : '';
+  } catch {
+    return '';
+  }
+}
+
+export function inviteLink(code: string): string {
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = `space=${code}`;
+  return url.href;
+}
+
+export function newRoom(): string {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function arrival(game: Game, painter: PropsPainter, enterWorld: () => void, hooks: NetHooks) {
+  const ticket = document.querySelector<HTMLDialogElement>('#arrival')!;
+  const params = new URLSearchParams(location.search);
+  const invited = inviteCode(new URLSearchParams(location.hash.slice(1)).get('space') ?? '');
+  const options = el('arrival-avatars');
+  const identity = el('arrival-identity');
+  const destination = el('arrival-destination');
+  const field = inputEl('arrival-name');
+  const code = inputEl('arrival-code');
+  const status = el('arrival-status');
+  let opened = false;
+  let busy = false;
+  let createdRoom = '';
+
+  function setBusy(value: boolean, message = ''): void {
+    busy = value;
+    for (const id of ['arrival-new', 'arrival-join', 'arrival-solo', 'arrival-back']) buttonEl(id).disabled = value;
+    status.textContent = message;
+  }
+
+  function showDestinations(): void {
+    identity.hidden = true;
+    destination.hidden = false;
+    if (invited) code.value = invited;
+    el('arrival-traveller').textContent = `${field.value.trim()} · 마을 고르기`;
+    (invited ? code : buttonEl('arrival-solo')).focus();
+  }
+
+  function selected(): string {
+    return ticket.querySelector<HTMLInputElement>('input[name="arrival-kind"]:checked')?.value ?? 'red';
+  }
+
+  function finish(): void {
+    if (!ticket.open) return;
+    setBusy(false);
+    game.arriving = false;
+    (game.owner ? game.soloState : game.state).name = field.value.trim();
+    game.save();
+    if (invited) history.replaceState(null, '', `${location.pathname}${location.search}`);
+    ticket.close();
+    enterWorld();
+  }
+
+  const networkHooks: NetHooks = {
+    ...hooks,
+    closePanel: finish,
+    connectFailed: (message) => setBusy(false, message),
+  };
+
+  function journey(room: string, create = false): void {
+    if (busy) return;
+    setBusy(true, '마을에 들어가는 중…');
+    game.state.kind = selected();
+    connect(game, room, field.value.trim(), networkHooks, { kind: selected(), create });
+  }
+
+  ticket.addEventListener('cancel', (event) => event.preventDefault());
+  identity.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = field.value.trim();
+    if (!name) return field.focus();
+    field.value = name;
+    showDestinations();
+  });
+  destination.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const room = inviteCode(code.value);
+    if (!room) {
+      setBusy(false, '초대 링크나 마을 코드를 확인해 줘.');
+      code.focus();
+      return;
+    }
+    journey(room);
+  });
+  buttonEl('arrival-back').onclick = () => {
+    setBusy(false);
+    destination.hidden = true;
+    identity.hidden = false;
+    field.focus();
+  };
+  buttonEl('arrival-solo').onclick = () => {
+    game.state.kind = selected();
+    finish();
+  };
+  buttonEl('arrival-new').onclick = () => {
+    createdRoom ||= newRoom();
+    journey(createdRoom, true);
+  };
+
+  return {
+    ready() {
+      if (opened) return;
+      opened = true;
+      if ((params.has('test') && !params.has('intro')) || (!invited && game.state.name)) return;
+      game.arriving = true;
+      painter.arrivalLandscape(canvasEl('arrival-landscape'));
+      field.value = game.state.name;
+      for (const [i, kind] of PLAYABLE_DECKOS.entries()) {
+        const label = document.createElement('label');
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'arrival-kind';
+        radio.value = kind;
+        radio.checked = kind === game.state.kind;
+        const portrait = document.createElement('canvas');
+        portrait.width = 120;
+        portrait.height = 86;
+        portrait.setAttribute('aria-hidden', 'true');
+        label.append(radio, portrait, NAMES[i]!);
+        options.append(label);
+        painter.portrait(portrait, kind, 'none');
+      }
+      const first = options.querySelector<HTMLInputElement>('input');
+      if (first && !options.querySelector(':checked')) first.checked = true;
+      if (__BUILD_TARGET__ === 'solo') {
+        buttonEl('arrival-new').hidden = true;
+        el('arrival-invite').hidden = true;
+      }
+      ticket.showModal();
+      if (invited && game.state.name) showDestinations();
+      else field.focus();
+    },
+  };
+}

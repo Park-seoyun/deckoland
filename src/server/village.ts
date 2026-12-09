@@ -5,11 +5,13 @@ import { z } from 'zod';
 import {
   CHAT_COOLDOWN_MS,
   CHAT_MAX_LENGTH,
+  INVITE_PATTERN,
   MAX_HISTORY,
   MAX_MESSAGE_BYTES,
   MAX_PLAYERS,
   NAME_MAX_LENGTH,
   PENDING_JOIN_MS,
+  PLAYABLE_DECKOS,
   ROOM_PATTERN,
   TOKEN_BUCKET,
   TOKEN_PATTERN,
@@ -185,6 +187,11 @@ export class VillageSpace extends DurableObject {
     if (ws.readyState !== 1 || !attachment || attachment.hash) return;
     const time = now();
     const space = this.store.read();
+    if (INVITE_PATTERN.test(attachment.room) && !space.profiles.length && input.create !== true) {
+      this.send(ws, { type: 'error', message: '아직 열린 마을이 아니야. 초대 링크를 다시 확인해 줘.' });
+      ws.close(1008, 'space not found');
+      return;
+    }
     if ((attachment.joinBy ?? 0) < time) {
       ws.close(1008, 'join timeout');
       return;
@@ -204,6 +211,8 @@ export class VillageSpace extends DurableObject {
     const first = !profile;
     if (!profile) {
       profile = createProfile(generated, space.profiles.length, name);
+      if (typeof input.kind === 'string' && PLAYABLE_DECKOS.some((kind) => kind === input.kind))
+        profile.kind = input.kind;
       space.profiles.push(profile);
     }
     const expired = profile.busyUntil > 0 && time >= profile.busyUntil;
@@ -255,7 +264,14 @@ export class VillageSpace extends DurableObject {
       this.send(ws, { type: 'result', ...replay, self: selfState(profile, time) });
       return;
     }
-    const { result, refreshPresence, publicChanged, effect } = applyAction(user, space, input, time);
+    const occupants =
+      input.action === 'tend'
+        ? this.allUsers(space, ws).flatMap(({ profile, player }) => {
+            const { x, y } = player;
+            return isBusy(profile, time) || x == null || y == null ? [] : [{ x, y }];
+          })
+        : [];
+    const { result, refreshPresence, publicChanged, effect } = applyAction(user, space, input, time, occupants);
     this.store.write(space);
     if (refreshPresence) ws.serializeAttachment(user.attachment);
     this.send(ws, { type: 'result', ...result, self: selfState(profile, time) });

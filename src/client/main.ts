@@ -1,13 +1,12 @@
 // Entry point: wires the game state, HUD, overlay painter, weather and the Phaser scene together.
 import Phaser from 'phaser';
-import { PLOT_COUNT } from '../shared/village';
-import { Game, plotCenter } from './app';
+import { cellAt, groundKind, objectAt } from '../shared/gardening';
+import { Game } from './app';
 import { PropsPainter } from './render/props';
 import { type Client, VillageScene } from './render/scene';
 import { Atmosphere } from './render/weather';
 import { canvasEl, el } from './ui/dom';
 import { createHud } from './ui/hud';
-import { clear } from './world';
 
 const game = new Game();
 const painter = new PropsPainter();
@@ -15,7 +14,12 @@ const atmosphere = new Atmosphere(canvasEl('weather'));
 const stage = el('stage');
 
 let scene: VillageScene | null = null;
-const hud = createHud(game, painter, () => scene?.game.canvas.focus({ preventScroll: true }));
+const hud = createHud(
+  game,
+  painter,
+  () => scene?.game.canvas.focus({ preventScroll: true }),
+  () => scene?.enter(),
+);
 const client: Client = {
   game,
   painter,
@@ -25,14 +29,15 @@ const client: Client = {
 };
 scene = new VillageScene(client);
 
-// AUTO picks WebGL when the browser has it and falls back to Canvas otherwise; both render this scene identically.
+// Canvas keeps alpha cutouts intact across the tested browsers; Phaser 4's WebGL path clipped quads.
+// The scene supplies a HiDPI backing store and prefilters the painted character textures.
 new Phaser.Game({
-  type: Phaser.AUTO,
+  type: Phaser.CANVAS,
   parent: 'field',
   backgroundColor: '#9dbe55',
   width: stage.clientWidth,
   height: stage.clientHeight,
-  scale: { mode: Phaser.Scale.RESIZE },
+  scale: { mode: Phaser.Scale.NONE },
   input: { keyboard: false },
   scene,
 });
@@ -41,9 +46,7 @@ new Phaser.Game({
 if (new URLSearchParams(location.search).has('test')) {
   (globalThis as unknown as Window).deckoTest = {
     places: game.places,
-    plots: PLOT_COUNT,
-    plotCenter,
-    clear,
+    clear: (x, y) => game.isClear(x, y),
     go: (goal, action) => game.go(goal, action),
     get: () =>
       ({
@@ -53,6 +56,8 @@ if (new URLSearchParams(location.search).has('test')) {
         owner: game.owner,
         netStatus: game.netStatus,
         route: game.route.length,
+        tool: game.tool,
+        waterBursts: game.fx.filter((f) => f.kind === 'water').length,
         peers: [...game.peers.values()].map((m) => ({ id: m.id, name: m.name, x: m.x, y: m.y, busy: m.busy })),
         cam: scene ? { ...scene.view.cam } : null,
         scale: scene?.zoom ?? 0,
@@ -61,5 +66,8 @@ if (new URLSearchParams(location.search).has('test')) {
     sync: () => game.sync(),
     imageSizes: () => scene?.imageSizes() ?? {},
     renderer: () => scene?.rendererName() ?? 'none',
+    avatar: () => scene?.inspectPlayer() ?? null,
+    groundAt: (point) => groundKind(game.state.ground, cellAt(point), game.worldNow()),
+    objectAt: (point) => objectAt(game.state.ground, cellAt(point))?.kind ?? null,
   };
 }

@@ -1,25 +1,23 @@
 // DOM HUD: buttons, drawer panels, chat, toasts and the throttled status readout.
-import { FOCUS_MS, GROW_MS } from '../../shared/content';
+import { FOCUS_MS } from '../../shared/content';
+import type { Tool } from '../../shared/gardening';
 import type { Game, ModalName, Profile } from '../app';
 import { connect, leaveSpace, type NetHooks } from '../net';
 import type { PropsPainter } from '../render/props';
 import type { Sky } from '../render/weather';
+import { arrival, inviteCode, inviteLink, newRoom } from './arrival';
 import { buttonEl, canvasEl, el, inputEl, selectEl } from './dom';
 import { Input } from './input';
 
 /** Action-button copy per spot. */
 const ACTION_LABELS: Record<string, string> = {
   home: '집에서 일하기',
-  farm: '심기 · 수확',
   shop: '화분 사기 · 15코인',
   plaza: '광장 대화',
   pot: '화분 놓기',
   mail: '우체통 열기',
-  bench: '벤치에서 쉬기',
   fount: '분수 보기',
   trail: '산책길 표지판',
-  picnic: '벤치에서 쉬기',
-  fruit: '귤나무 흔들기',
 };
 
 const WEATHER_LABEL: Record<string, string> = { clear: '☀ 맑음', rain: '☂ 비', snow: '❄ 눈' };
@@ -34,8 +32,9 @@ export interface Hud {
   refresh(sky: Sky): void;
 }
 
-export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => void): Hud {
+export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => void, enterWorld: () => void): Hud {
   const dockButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-go]')];
+  const toolButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-tool]')];
   let input: Input;
 
   function drawLog(): void {
@@ -84,7 +83,18 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     if (name === 'join') {
       buttonEl('leaveSpace').hidden = game.netStatus === 'solo';
       if (game.roomName) inputEl('room').value = game.roomName;
-      if (game.profileName) inputEl('nickname').value = game.profileName;
+      buttonEl('createSpace').hidden = !!game.owner;
+      inputEl('nickname').value = game.profileName || game.state.name || inputEl('nickname').value;
+      buttonEl('copyInvite').hidden = !game.owner;
+      inputEl('visibleInvite').hidden = true;
+      el('joinStatus').textContent = '';
+      const options = [...document.querySelectorAll<HTMLInputElement>('[name="join-kind"]')];
+      const selected = options.find((option) => option.value === game.state.kind) ?? options[0];
+      if (selected) selected.checked = true;
+      for (const option of options) {
+        const portrait = option.parentElement?.querySelector('canvas');
+        if (portrait) painter.portrait(portrait, option.value, 'none');
+      }
     }
     if (name === 'settings') {
       for (const k of ['weather', 'time'] as const) selectEl(`set-${k}`).value = game.state[k];
@@ -97,10 +107,22 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   const toggleChat = (): void => {
     game.toggleChat();
     if (game.friendChat) drawLog();
+    else focusCanvas();
   };
 
   input = new Input(game, { act, openPanel, closePanel, toggleChat });
-  const hooks: NetHooks = { drawLog, closePanel };
+  const hooks: NetHooks = {
+    drawLog,
+    closePanel,
+    entered: enterWorld,
+    connectFailed: (message) => {
+      el('joinStatus').textContent = message;
+    },
+  };
+  const start = arrival(game, painter, enterWorld, hooks);
+  function joinKind() {
+    return document.querySelector<HTMLInputElement>('[name="join-kind"]:checked')?.value;
+  }
 
   // ---- actions ----
   buttonEl('wave').onclick = () => {
@@ -112,13 +134,18 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     }
   };
   for (const b of dockButtons) b.addEventListener('click', () => game.go(game.places[b.dataset.go!]!));
+  for (const b of toolButtons)
+    b.addEventListener('click', () => {
+      game.equip(b.dataset.tool as Tool);
+      focusCanvas();
+    });
   buttonEl('focus').onclick = () =>
     game.state.start
       ? game.act()
       : game.near() === 'home'
         ? game.act('home')
         : game.go(game.places.home!, () => game.act('home'));
-  buttonEl('go').onclick = () => void (game.state.start || game.near() ? game.act() : game.go(game.places.home!));
+  buttonEl('go').onclick = act;
   buttonEl('leaveHome').onclick = act;
   buttonEl('wardrobe').onclick = () => openPanel('style');
   buttonEl('settings').onclick = () => openPanel('settings');
@@ -196,10 +223,32 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   // ---- shared space ----
   el('joinForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    const room = inputEl('room').value.trim();
+    const room = inviteCode(inputEl('room').value);
     const name = inputEl('nickname').value.trim();
-    if (room && name) connect(game, room, name, hooks);
+    if (room && name) connect(game, room, name, hooks, { kind: joinKind() });
+    else el('joinStatus').textContent = '이름과 마을 코드를 확인해 줘.';
   });
+  buttonEl('createSpace').onclick = () => {
+    const name = inputEl('nickname').value.trim();
+    if (!name) return inputEl('nickname').focus();
+    const room = newRoom();
+    inputEl('room').value = room;
+    connect(game, room, name, hooks, { kind: joinKind(), create: true });
+  };
+  buttonEl('copyInvite').onclick = async () => {
+    if (!game.owner) return;
+    const link = inviteLink(game.activeRoom);
+    try {
+      await navigator.clipboard.writeText(link);
+      el('joinStatus').textContent = '초대 링크를 복사했어.';
+    } catch {
+      const field = inputEl('visibleInvite');
+      field.hidden = false;
+      field.value = link;
+      field.focus();
+      field.select();
+    }
+  };
   buttonEl('leaveSpace').onclick = () => leaveSpace(game, hooks);
   window.addEventListener('focus', () => {
     if (game.owner) game.send({ type: 'sync' });
@@ -211,6 +260,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
 
   // ---- throttled readout ----
   function refresh(sky: Sky): void {
+    start.ready();
     const near = game.near();
     const msLeft = game.state.start
       ? Math.max(0, (game.onlineSelf?.busyUntil ?? game.state.start + FOCUS_MS) - game.worldNow())
@@ -224,21 +274,18 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     el('clock').textContent = clockFormat.format(new Date());
     buttonEl('focus').textContent = game.state.start ? '집중 끝내기' : '일하기';
 
-    const plotIndex = near === 'farm' ? game.currentPlot() : null;
-    const plot = plotIndex == null ? null : (game.state.plots[plotIndex] ?? 0);
-    const growing = !!plot && game.worldNow() - plot < GROW_MS;
+    const land = !game.state.start ? game.landHint() : null;
     const go = buttonEl('go');
-    go.textContent = game.state.start
+    const label = game.state.start
       ? '마을 나가기'
-      : plotIndex != null
-        ? !plot
-          ? '씨앗 심기'
-          : growing
-            ? '자라는 중'
-            : '수확하기'
-        : (ACTION_LABELS[near ?? ''] ?? '');
-    go.disabled = plotIndex != null && (growing || Date.now() < game.plotCooldown);
-    go.hidden = !game.state.start && !near;
+      : (land?.label ?? (game.tool === 'hand' ? ACTION_LABELS[near ?? ''] : ''));
+    go.textContent = label ?? '';
+    go.hidden = !label;
+    el('tools').hidden = !!game.state.start;
+    for (const b of toolButtons) b.setAttribute('aria-pressed', String(b.dataset.tool === game.tool));
+    const fruit = el('fruitCount');
+    fruit.hidden = !game.state.fruit;
+    fruit.textContent = `과일 ${game.state.fruit}`;
 
     buttonEl('wave').hidden =
       !game.owner ||
@@ -249,7 +296,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     const count = el('spaceCount');
     count.hidden = !game.owner;
     count.textContent = game.owner ? `${game.peers.size + 1}명` : '';
-    el('help').textContent = input.padConnected ? '스틱 이동 · A 행동 · X 인사' : '이동 WASD · 땅 탭　행동 E';
+    el('help').textContent = input.padConnected ? '스틱 이동 · A 행동 · LB/RB 도구' : '이동 WASD · 땅 탭　행동 E';
     if (!game.spaceEvents.some((e) => e.expires > Date.now())) el('spaceEvent').hidden = true;
 
     const focusing = !!game.state.start;

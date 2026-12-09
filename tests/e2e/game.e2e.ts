@@ -17,36 +17,23 @@ async function holdKey(page: Page, key: string, ms: number): Promise<void> {
   await page.keyboard.up(key);
 }
 
-async function join(page: Page, room: string, name: string): Promise<void> {
+async function join(page: Page, room: string, name: string, kind = 'red'): Promise<string> {
   await page.click('#net');
   await page.fill('#room', room);
   await page.fill('#nickname', name);
-  await page.click('#joinForm button.hudbtn.green');
-  await page.waitForFunction(() => window.deckoTest.get().netStatus === 'online');
+  await page.locator(`[name="join-kind"][value="${kind}"]`).check();
+  await page.click(room ? '#joinForm button.hudbtn.green' : '#createSpace');
+  await page.waitForFunction(() => window.deckoTest.get().netStatus === 'online', null, { timeout: 12_000 });
+  return page.locator('#room').inputValue();
 }
 
-test('solo loop: walk, plant, harvest, focus and restyle with real input', async ({ page }, testInfo) => {
+test('solo loop: walk, focus and restyle with real input', async ({ page }, testInfo) => {
   await boot(page, '/?test');
   // Records whether this run exercised WebGL (AUTO's first choice) or the Canvas fallback.
   testInfo.annotations.push({ type: 'renderer', description: await page.evaluate(() => window.deckoTest.renderer()) });
   const start = await page.evaluate(() => window.deckoTest.get().p);
   await holdKey(page, 'ArrowRight', 500);
   expect((await page.evaluate(() => window.deckoTest.get().p)).x).toBeGreaterThan(start.x + 20);
-
-  // Walk to the farm through the planned route, then plant with E.
-  expect(await page.evaluate(() => window.deckoTest.go(window.deckoTest.places.farm!))).toBe(true);
-  await page.waitForFunction(() => window.deckoTest.get().route === 0);
-  expect(await page.textContent('#where')).toBe('내 텃밭');
-  await page.keyboard.press('e');
-  await expect.poll(() => page.evaluate(() => window.deckoTest.get().plots.some((stamp) => stamp > 0))).toBe(true);
-  await expect(page.locator('#go')).toHaveText('자라는 중');
-  await expect(page.locator('#go')).toBeDisabled();
-
-  // Crops mature after fourteen seconds.
-  await expect(page.locator('#go')).toHaveText('수확하기', { timeout: 20_000 });
-  await page.keyboard.press('e');
-  await expect.poll(() => page.evaluate(() => window.deckoTest.get().plots.every((stamp) => stamp === 0))).toBe(true);
-  await page.screenshot({ path: testInfo.outputPath('solo-harvested.png') });
 
   // Restyle through the drawer.
   await page.click('#wardrobe');
@@ -73,16 +60,16 @@ test('solo loop: walk, plant, harvest, focus and restyle with real input', async
   await expect(page.locator('#stage')).not.toHaveClass(/in-focus/);
 });
 
-test('shared space: two players see each other, wave, chat and share the farm', async ({ browser }, testInfo) => {
-  const room = `e2e-${Date.now().toString(36)}`;
+test('shared space: two players meet, chat and see the same ground edits', async ({ browser }, testInfo) => {
   const first = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const second = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const a = await first.newPage();
   const b = await second.newPage();
   await boot(a, '/?test');
   await boot(b, '/?test');
-  await join(a, room, '덱코');
-  await join(b, room, '민트');
+  const room = await join(a, '', '덱코');
+  await join(b, room, '민트', 'blue');
+  expect(await b.evaluate(() => window.deckoTest.get().kind)).toBe('blue');
   expect(await a.evaluate(() => window.deckoTest.get().slot)).toBe(0);
   expect(await b.evaluate(() => window.deckoTest.get().slot)).toBe(1);
   await expect.poll(() => a.evaluate(() => window.deckoTest.get().peers.map((p) => p.name))).toEqual(['민트']);
@@ -103,22 +90,203 @@ test('shared space: two players see each other, wave, chat and share the farm', 
   await expect(b.locator('#log')).toContainText('같은 마을에서 안녕');
   await expect(a.locator('#chatToggle')).toHaveText('채팅 1');
 
-  // A shared plot changes for everyone. (Close the chat first: E is a letter while its input has focus.)
   await b.keyboard.press('Escape');
   await expect(b.locator('#chat')).toBeHidden();
-  expect(await b.evaluate(() => window.deckoTest.go(window.deckoTest.places.farm!))).toBe(true);
-  await b.waitForFunction(() => window.deckoTest.get().route === 0);
-  await b.keyboard.press('e');
-  await expect.poll(() => a.evaluate(() => window.deckoTest.get().plots.some((stamp) => stamp > 0))).toBe(true);
-  await expect(a.locator('#spaceEvent')).toContainText('민트님이 씨앗을 심었어.');
+  await expect(b.locator('#field canvas')).toBeFocused();
+  await b.keyboard.press('3');
+  await expect(b.locator('[data-tool="path"]')).toHaveAttribute('aria-pressed', 'true');
+  await tapWorld(b, 572, 486);
+  await expect.poll(() => a.evaluate(() => window.deckoTest.groundAt({ x: 572, y: 486 }))).toBe('path');
 
-  // Leaving returns to the solo village.
+  // Leaving returns to the solo village and does not copy the room's path into the solo save.
   await a.click('#net');
   await a.click('#leaveSpace');
   expect(await a.evaluate(() => window.deckoTest.get().netStatus)).toBe('solo');
   await expect(a.locator('#net')).toHaveText('혼자');
+  expect(await a.evaluate(() => window.deckoTest.groundAt({ x: 572, y: 486 }))).toBe('grass');
   await first.close();
   await second.close();
+});
+
+async function tapWorld(page: Page, x: number, y: number): Promise<void> {
+  const p = await page.evaluate(
+    ({ x, y }) => {
+      const { cam, scale } = window.deckoTest.get();
+      return { x: (x - cam!.x) * scale, y: (y - cam!.y) * scale };
+    },
+    { x, y },
+  );
+  await page.mouse.click(p.x, p.y);
+}
+
+async function clearDay(page: Page): Promise<void> {
+  await page.click('#settings');
+  await page.selectOption('#set-weather', 'clear');
+  await page.selectOption('#set-time', 'day');
+  await page.click('#closeModal');
+  await expect(page.locator('#weatherLabel')).toContainText('맑음');
+}
+
+test('directional steps stay grounded, including at a stop on a HiDPI canvas', async ({
+  browser,
+  baseURL,
+}, testInfo) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+  try {
+    const page = await context.newPage();
+    const errors: Error[] = [];
+    page.on('pageerror', (error) => errors.push(error));
+    await boot(page, '/?test');
+    await clearDay(page);
+    await expect(page.locator('#field canvas')).toHaveAttribute('width', '2560');
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.down('ArrowDown');
+    await page.waitForFunction(() => {
+      const actor = window.deckoTest.avatar();
+      return actor?.view === 'front-quarter' && actor.frame.endsWith('-1');
+    });
+    await page.screenshot({ path: testInfo.outputPath('decko-three-quarter.png'), scale: 'css' });
+    await page.keyboard.up('ArrowRight');
+    await page.keyboard.up('ArrowDown');
+    await page.waitForFunction(() => window.deckoTest.avatar()?.frame.endsWith('-0'));
+    const sample = await page.evaluate(() => ({ actor: window.deckoTest.avatar()!, state: window.deckoTest.get() }));
+    expect(sample.actor.y).toBe(sample.state.p.y);
+    expect(sample.actor.depth).toBe(sample.state.p.y);
+    expect(Math.abs(sample.actor.y - sample.actor.shadowY)).toBeLessThan(3);
+    expect(sample.state.waterBursts).toBe(0);
+    await page.keyboard.down('ArrowUp');
+    await page.waitForFunction(() => window.deckoTest.avatar()?.view === 'back');
+    await page.keyboard.up('ArrowUp');
+    await expect.poll(() => page.evaluate(() => window.deckoTest.avatar()?.view)).toBe('back');
+    await tapWorld(page, 558, 478);
+    await page.waitForFunction(() => window.deckoTest.get().p.x > 549 && window.deckoTest.get().route === 0);
+    const y = await page.evaluate(() => window.deckoTest.get().p.y);
+    // Chromium's keyboard API doesn't change the OS layout. Probe the browser event produced by a Korean W key.
+    await page.evaluate(() =>
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'ㅈ', isComposing: true })),
+    );
+    await page.waitForFunction((startY) => window.deckoTest.get().p.y < startY - 10, y);
+    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w' })));
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('hands, hoe and path change the village beyond the old farm and survive a reload', async ({ page }, testInfo) => {
+  await boot(page, '/?test');
+  await clearDay(page);
+  const modeAt = (x: number, y: number, timeout?: number) =>
+    expect.poll(() => page.evaluate((p) => window.deckoTest.groundAt(p), { x, y }), { timeout });
+  await modeAt(440, 522).toBe('weed');
+  await tapWorld(page, 440, 522);
+  await modeAt(440, 522).toBe('grass');
+
+  await page.keyboard.press('3');
+  await expect(page.locator('[data-tool="path"]')).toHaveAttribute('aria-pressed', 'true');
+  await tapWorld(page, 528, 486);
+  await modeAt(528, 486).toBe('path');
+  await tapWorld(page, 572, 486);
+  await modeAt(572, 486).toBe('path');
+  await page.getByRole('button', { name: '괭이' }).click();
+  await tapWorld(page, 528, 522);
+  await modeAt(528, 522).toBe('soil');
+  await tapWorld(page, 528, 522);
+  await modeAt(528, 522).toBe('seed');
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-tool="hand"]')).toHaveAttribute('aria-pressed', 'true');
+  await tapWorld(page, 484, 37); // Tap an apple in the canopy, not a fixed action menu.
+  await expect(page.locator('#fruitCount')).toHaveText('과일 1', { timeout: 15_000 });
+  await page.screenshot({ path: testInfo.outputPath('fruit-picked.png') });
+  await page.reload();
+  await page.waitForFunction(() => window.deckoTest && document.getElementById('loading')!.hidden);
+  await modeAt(440, 522).toBe('grass');
+  await modeAt(528, 486).toBe('path');
+  await modeAt(572, 486).toBe('path');
+  await expect(page.locator('#fruitCount')).toHaveText('과일 1');
+  await modeAt(528, 522, 20_000).toBe('ready');
+  await page.screenshot({ path: testInfo.outputPath('player-made-path-and-bed.png') });
+  await tapWorld(page, 528, 522);
+  await modeAt(528, 522).toBe('soil');
+  expect(await page.evaluate(() => window.deckoTest.get().harvest)).toBe(1);
+  await page.keyboard.press('3');
+  await tapWorld(page, 528, 486);
+  await modeAt(528, 486).toBe('grass');
+});
+
+test('first arrivals choose a Decko, create a space and join from its invitation', async ({
+  browser,
+  baseURL,
+}, testInfo) => {
+  const first = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
+  const guest = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    await first.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const host = await first.newPage();
+    await boot(host, '/?test&intro');
+    await expect(host.locator('#arrival')).toBeVisible();
+    await host.locator('#arrival-name').fill('새싹');
+    await host.locator('[name="arrival-kind"][value="yellow"]').check();
+    await host.getByRole('button', { name: '마을 고르기' }).click();
+    await host.getByRole('button', { name: '새 스페이스 만들기' }).first().click();
+    await expect.poll(() => host.evaluate(() => window.deckoTest.get().netStatus)).toBe('online');
+    await expect(host.locator('#arrival')).toBeHidden();
+    expect(await host.evaluate(() => window.deckoTest.get().kind)).toBe('yellow');
+    await host.click('#net');
+    await host.click('#copyInvite');
+    await expect(host.locator('#joinStatus')).toHaveText('초대 링크를 복사했어.');
+    const link = new URL(await host.evaluate(() => navigator.clipboard.readText()));
+    expect(link.hash).toMatch(/^#space=[0-9a-f]{32}$/);
+    link.search = '?test&intro';
+    await host.click('#closeModal');
+
+    const visitor = await guest.newPage();
+    await boot(visitor, link.href);
+    await visitor.locator('#arrival-name').fill('풀잎');
+    await visitor.locator('[name="arrival-kind"][value="green"]').check();
+    await visitor.screenshot({ path: testInfo.outputPath('arrival-narrow.png') });
+    await visitor.getByRole('button', { name: '마을 고르기' }).click();
+    await expect(visitor.locator('#arrival-code')).toHaveValue(link.hash.slice(7));
+    await visitor.click('#arrival-join');
+    await expect.poll(() => host.evaluate(() => window.deckoTest.get().peers[0]?.name)).toBe('풀잎');
+    await expect(visitor.locator('#arrival')).toBeHidden();
+    expect(await visitor.evaluate(() => window.deckoTest.get().kind)).toBe('green');
+    expect(await visitor.evaluate(() => document.activeElement?.parentElement?.id)).toBe('field');
+    const before = await host.evaluate(() => window.deckoTest.get().p.x);
+    await holdKey(host, 'd', 330);
+    expect(await host.evaluate(() => window.deckoTest.get().p.x)).toBeGreaterThan(before + 10);
+  } finally {
+    await first.close();
+    await guest.close();
+  }
+});
+
+test('trees, seats and picnic mats are editable world objects', async ({ page }, testInfo) => {
+  await boot(page, '/?test');
+  await clearDay(page);
+  const item = (x: number, y: number) =>
+    expect.poll(() => page.evaluate((p) => window.deckoTest.objectAt(p), { x, y }));
+  const bench = { x: 528, y: 486 };
+  const mat = { x: 572, y: 486 };
+  await page.keyboard.press('5');
+  await tapWorld(page, bench.x, bench.y);
+  await item(bench.x, bench.y).toBe('bench');
+  expect(await page.evaluate((p) => window.deckoTest.clear(p.x, p.y), bench)).toBe(false);
+  await page.keyboard.press('6');
+  await tapWorld(page, mat.x, mat.y);
+  await item(mat.x, mat.y).toBe('mat');
+  expect(await page.evaluate((p) => window.deckoTest.clear(p.x, p.y), mat)).toBe(true);
+  await page.keyboard.press('4');
+  await tapWorld(page, 616, 522);
+  await item(616, 522).toBe('apple');
+  await page.screenshot({ path: testInfo.outputPath('player-placed-objects.png') });
+  await page.keyboard.press('2');
+  await tapWorld(page, 616, 522);
+  await item(616, 522).toBeNull();
+  await page.keyboard.press('5');
+  await tapWorld(page, bench.x, bench.y);
+  await item(bench.x, bench.y).toBeNull();
 });
 
 test('single-file build runs offline and refuses to join a space', async ({ page }, testInfo) => {
@@ -136,8 +304,10 @@ test('single-file build runs offline and refuses to join a space', async ({ page
 
 // Playwright requires the fixtures object to be destructured even when unused.
 // biome-ignore lint/correctness/noEmptyPattern: see above
-test('falls back to the Canvas renderer where WebGL is unavailable', async ({}, testInfo) => {
-  const browser = await chromium.launch({ args: ['--disable-webgl', '--disable-webgl2', '--disable-3d-apis'] });
+test('plays on Canvas even where WebGL is unavailable', async ({}, testInfo) => {
+  const browser = await chromium.launch({
+    args: ['--mute-audio', '--disable-webgl', '--disable-webgl2', '--disable-3d-apis'],
+  });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await boot(page, '/?test');

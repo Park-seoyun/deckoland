@@ -1,7 +1,9 @@
-// The Tiled-map walking rules must match the prototype's hand-written collision exactly.
+// The original Tiled-map boundaries and the additional painted scenery footprints.
 import { describe, expect, test } from 'bun:test';
 import { clear, isWater, plan, riverBounds, visibleLine } from '../../src/client/world';
+import { scenery } from '../../src/shared/scenery';
 import { villageMap } from '../../src/shared/village';
+import { arrival } from '../../src/shared/walkable';
 import * as legacy from './legacy-reference';
 
 function seeded(seed: number): () => number {
@@ -33,19 +35,19 @@ describe('walking rules over the Tiled map', () => {
     }
   });
 
-  test('water and walkable ground agree with the prototype on the path grid and random points', () => {
+  test('keeps the legacy water boundaries except the small connected bridge landing', () => {
     const random = seeded(7);
     const samples: [number, number][] = [];
     for (let x = xmin + 6; x < legacy.W; x += 6) for (let y = 6; y < legacy.H; y += 6) samples.push([x, y]);
     for (let i = 0; i < 20000; i++) samples.push([xmin + random() * boundsWidth, random() * legacy.H]);
     let walkable = 0;
     for (const [x, y] of samples) {
-      expect(isWater(x, y)).toBe(legacy.isWater(x, y));
-      const ok = clear(x, y);
-      expect(ok).toBe(legacy.clear(x, y));
-      if (ok) walkable++;
+      if (x < 1051 || x > 1059 || y < 493 || y > 534) expect(isWater(x, y)).toBe(legacy.isWater(x, y));
+      if (clear(x, y)) walkable++;
     }
     expect(walkable).toBeGreaterThan(samples.length * 0.6);
+    expect(clear(1052, 510)).toBe(true);
+    expect(clear(483, 787)).toBe(true); // No invisible fence in the new meadow.
   });
 
   test('the bridge deck spans the whole river at its height', () => {
@@ -64,12 +66,33 @@ describe('walking rules over the Tiled map', () => {
   });
 
   test('plans a walkable route from home to the farm and to the far orchard', () => {
-    for (const goal of [villageMap.places.farm!, villageMap.places.picnic!, villageMap.places.fount!]) {
+    for (const spot of [
+      villageMap.places.farm!,
+      villageMap.places.picnic!,
+      villageMap.places.fount!,
+      villageMap.places.plaza!,
+    ]) {
+      const goal = arrival(spot);
       const route = plan(villageMap.homes[0]!.door, goal);
       expect(route.length).toBeGreaterThan(0);
       for (let i = 1; i < route.length; i++) expect(visibleLine(route[i - 1]!, route[i]!)).toBe(true);
       const last = route.at(-1)!;
       expect(Math.hypot(last.x - goal.x, last.y - goal.y)).toBeLessThan(8);
+    }
+  });
+
+  test('bushes and planters block their footprint but can be approached on open ground', () => {
+    for (const name of ['village-shrub-path', 'village-shrub-farm', 'plaza-planter-north']) {
+      const prop = scenery.find((s) => s.name === name)!;
+      expect(clear(prop.x, prop.y)).toBe(false);
+      const route = plan(villageMap.homes[0]!.door, prop);
+      expect(route.length).toBeGreaterThan(0);
+      expect(route.every((p) => clear(p.x, p.y))).toBe(true);
+      expect(Math.hypot(route.at(-1)!.x - prop.x, route.at(-1)!.y - prop.y)).toBeLessThan(50);
+    }
+    for (const home of villageMap.homes) {
+      const spawn = arrival(home.door);
+      expect(clear(spawn.x, spawn.y)).toBe(true);
     }
   });
 

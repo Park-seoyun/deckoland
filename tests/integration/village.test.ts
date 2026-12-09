@@ -7,6 +7,7 @@ import { connect as netConnect } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cellAt, type GroundState, groundKind } from '../../src/shared/gardening';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const tmp = await mkdtemp(path.join(tmpdir(), 'decko-wrangler-'));
@@ -28,7 +29,8 @@ async function pump(stream: ReadableStream<Uint8Array> | number | undefined, int
     into.push(String(value));
   }
 }
-const code = `test-${randomUUID().slice(0, 12)}`;
+const code = randomUUID().replaceAll('-', '');
+const otherCode = randomUUID().replaceAll('-', '');
 
 async function start(): Promise<void> {
   if (supplied) return;
@@ -89,14 +91,14 @@ interface Welcome extends Inbox {
   token: string;
   peers: { id: string; busy: boolean; x?: number; y?: number; hash?: string; token?: string }[];
   self: { kind: string; coins: number; focusStarted: number; roof: string };
-  world: { plots: number[]; homes: { roof: string; decor: string; potted: boolean }[] };
+  world: { plots: number[]; ground: GroundState; homes: { roof: string; decor: string; potted: boolean }[] };
   messages: { text: string }[];
 }
 
-function connect(room: string, name: string, token: string | null, headers: Record<string, string> = {}) {
+function connect(room: string, name: string, token: string | null, kind?: string, create = false) {
   // Bun's WebSocket accepts a headers option (the DOM type only lists subprotocols).
   const ws = new WebSocket(`${origin.replace(/^http/, 'ws')}/village?room=${encodeURIComponent(room)}`, {
-    headers: { Origin: origin, ...headers },
+    headers: { Origin: origin },
   } as unknown as string[]);
   opened.push(ws);
   const inbox: Inbox[] = [];
@@ -112,7 +114,7 @@ function connect(room: string, name: string, token: string | null, headers: Reco
       await wait(12);
     }
   };
-  ws.addEventListener('open', () => send({ type: 'join', room, name, token }));
+  ws.addEventListener('open', () => send({ type: 'join', room, name, token, kind, create }));
   return {
     ws,
     inbox,
@@ -155,18 +157,21 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   expect(await rawUpgrade('/village?room=bad%20room', origin)).toBe(400);
   expect((await fetch(`${origin}/village?room=${code}`)).status).toBe(426);
 
-  const a = connect(code, '덱코', null);
+  const notCreated = connect(code, '먼저 온 손님', null);
+  expect((await notCreated.get<{ message: string }>('error')).message).toContain('아직 열린 마을이 아니야');
+  const a = connect(code, '덱코', null, undefined, true);
   const A: Welcome = await a.get('welcome');
   expect(A.slot).toBe(0);
 
   // Room codes are case-insensitive; the second player gets the next house and sees the first.
-  const b = connect(code.toUpperCase(), '민트', null);
+  const b = connect(code.toUpperCase(), '민트', null, 'green');
   const B: Welcome = await b.get('welcome');
   expect(B.slot).toBe(1);
+  expect(B.self.kind).toBe('green');
   expect(B.peers[0]?.id).toBe(A.id);
 
   // Another room code is another isolated space.
-  const outside = connect(`${code}b`, '다른 마을', null);
+  const outside = connect(otherCode, '다른 마을', null, undefined, true);
   const O: Welcome = await outside.get('welcome');
   expect(O.slot).toBe(0);
   expect(O.peers).toEqual([]);
@@ -192,6 +197,28 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   expect(same(settled[1]!.world)).toEqual(same(settled[0]!.world));
   expect(settled[0]!.world.plots[3]).toBe(garden.world.plots[3]);
   expect((await b.get<{ action: string; index: number }>('effect', (m) => m.action === 'plant')).index).toBe(3);
+
+  // Free landscaping uses the same room authority, and races cannot undo edits.
+  const trail = cellAt({ x: 528, y: 486 });
+  expect((await b.action('too-far', 'tend', { op: 'lay', index: trail })).ok).toBe(false);
+  a.move(510, 471);
+  b.move(551, 485);
+  const paving = await Promise.all([
+    a.action('lay-a', 'tend', { op: 'lay', index: trail }),
+    b.action('lay-b', 'tend', { op: 'lay', index: trail }),
+  ]);
+  expect(paving.filter((r) => r.ok)).toHaveLength(1);
+  const kindAtTrail = (w: GroundState) => groundKind(w, trail, Date.now());
+  for (const c of [a, b]) {
+    c.send({ type: 'sync' });
+    const s = await c.get<{ world: { ground: GroundState } }>('state', (m) => kindAtTrail(m.world.ground) === 'path');
+    expect(kindAtTrail(s.world.ground)).toBe('path');
+  }
+  const tree = cellAt({ x: 484, y: 90 });
+  b.move(484, 124);
+  expect((await b.action('pick-tree', 'tend', { op: 'fruit', index: tree })).ok).toBe(true);
+  expect((await b.action('same-tree', 'tend', { op: 'fruit', index: tree })).ok).toBe(false);
+  expect(kindAtTrail(O.world.ground)).toBe('grass');
 
   // Styling is public and shows up on the home exterior.
   expect((await a.action('custom', 'style', { kind: 'blue', accessory: 'leaf', roof: 'mint', decor: 'lamp' })).ok).toBe(
@@ -224,6 +251,7 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   expect(C.peers.some((x) => Object.hasOwn(x, 'hash') || Object.hasOwn(x, 'token'))).toBe(false);
   a.send({ type: 'move', x: 123, y: 456, busy: false });
   expect((await a.action('blocked', 'wave')).ok).toBe(false);
+  expect((await a.action('busy-land', 'tend', { op: 'lift', index: trail })).ok).toBe(false);
 
   // Fields the schema does not know are ignored, not fatal.
   a.send({ type: 'move', x: 123, y: 456, busy: false, extra: 1 });
@@ -248,6 +276,8 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   expect(R.self.kind).toBe('blue');
   expect(R.self.coins >= 10).toBe(true);
   expect(R.world.plots[3]).toBe(garden.world.plots[3]);
+  expect(kindAtTrail(R.world.ground)).toBe('path');
+  expect(R.world.ground.objects[tree]?.picked).toBeGreaterThan(0);
   expect(R.world.homes[0]!.roof).toBe('mint');
   expect(R.messages[0]?.text).toBe(chat.text);
 
@@ -289,15 +319,17 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
     const F: Welcome = await observer.get('welcome');
     expect(F.world.homes[0]!.potted).toBe(true);
     expect(F.world.plots[3]).toBe(0);
+    expect(kindAtTrail(F.world.ground)).toBe('path');
     expect(F.world.homes[0]!.roof).toBe('mint');
   }
 
-  const left = connect(`${code}b`, '다른 마을', O.token);
+  const left = connect(otherCode, '다른 마을', O.token);
   if (supplied) {
     left.ws.close(); // O stays open in this mode
   } else {
     const other: Welcome = await left.get('welcome');
     expect(other.world.plots.every((x) => x === 0)).toBe(true);
+    expect(other.world.ground).toEqual({ cells: {}, objects: {} });
   }
 }, 240_000);
 

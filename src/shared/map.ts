@@ -234,13 +234,16 @@ export function compileVillageMap(map: z.infer<typeof tiledMapSchema>): VillageM
     bridge: asRect(bridgeObject),
     blocks: collision
       .filter(isRectObject)
-      .filter((o) => !o.ellipse)
+      // The meadow replaces old fences and benches. Their landmarks are not solid in this edition.
+      .filter((o) => !o.ellipse && !/^block-(?:2|[6-9]|10|11)$/.test(o.name))
       .map(asRect),
     roots: collision
       .filter(isRectObject)
-      .filter((o) => o.ellipse)
+      .filter((o) => o.ellipse && !/^root-(?:1|2|5|10|11|13|14)$/.test(o.name))
       .map((o) => ({ x: o.x + o.width / 2, y: o.y + o.height / 2, r: o.width / 2 })),
-    fronts: layerObjects(map, 'depth').map((o) => ({ polygon: absolutePolygon(o), depth: intProp(o, 'depth') })),
+    fronts: layerObjects(map, 'depth')
+      .filter((o) => o.name !== 'front-1')
+      .map((o) => ({ polygon: absolutePolygon(o), depth: intProp(o, 'depth') })),
     homes: bySlot(homeObjects.filter((o) => o.name.endsWith('-roof')).map((o) => home(intProp(o, 'slot')))),
     rooms: bySlot(
       interiorObjects

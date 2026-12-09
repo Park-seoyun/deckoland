@@ -3,6 +3,9 @@
   "name": "deckoland",
   "main": "src/server/index.ts",
   "compatibility_date": "2026-12-09",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "land.decko.party", "custom_domain": true }],
   "assets": {
     "binding": "ASSETS",
     "directory": "dist",

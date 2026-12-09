@@ -1,7 +1,8 @@
 // Wire format for the `/village` WebSocket. The server validates every inbound
 // message with these schemas; the client imports the inferred types.
 import { z } from 'zod';
-import { ACTION_ID_PATTERN } from './content';
+import { ACTION_ID_PATTERN, PLAYABLE_DECKOS } from './content';
+import type { GroundState } from './gardening';
 
 const position = { x: z.number(), y: z.number() };
 
@@ -10,6 +11,8 @@ export const joinSchema = z.object({
   room: z.string(),
   name: z.string(),
   token: z.string().optional(),
+  kind: z.enum(PLAYABLE_DECKOS).optional(),
+  create: z.boolean().optional(),
 });
 
 /** Action payloads stay loosely typed here; `applyAction` reports bad fields as a failed result. */
@@ -18,6 +21,7 @@ export const actionSchema = z.object({
   id: z.string().regex(ACTION_ID_PATTERN),
   action: z.string(),
   index: z.unknown().optional(),
+  op: z.unknown().optional(),
   kind: z.unknown().optional(),
   accessory: z.unknown().optional(),
   roof: z.unknown().optional(),
@@ -47,6 +51,7 @@ export interface SelfState {
   bought: boolean;
   potted: boolean;
   harvest: number;
+  fruit: number;
   busyUntil: number;
   focusStarted: number;
   kind: string;
@@ -68,6 +73,7 @@ export interface HomeView {
 export interface WorldState {
   rev: number;
   plots: number[];
+  ground: GroundState;
   homes: HomeView[];
   serverNow?: number;
 }

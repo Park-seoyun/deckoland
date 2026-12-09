@@ -1,8 +1,29 @@
 // Game state and rules that run in the browser: solo play, plus the client side of a shared space.
 // Rendering reads this object; only `net.ts` talks to the server.
-import { COIN_EVERY_MS, COINS_PER_TICK, FOCUS_MS, GROW_MS, POT_PRICE, STARTING_COINS } from '../shared/content';
+import { COIN_EVERY_MS, COINS_PER_TICK, FOCUS_MS, POT_PRICE, STARTING_COINS } from '../shared/content';
+import {
+  actionSpot,
+  blockedByObject,
+  cellAt,
+  cellCenter,
+  emptyGround,
+  expandLegacyBeds,
+  type GroundState,
+  gridObjects,
+  groundKind,
+  groundSchema,
+  hitObject,
+  type LandAction,
+  landAction,
+  objectAt,
+  REACH,
+  type Tool,
+  tendGround,
+  treeObject,
+} from '../shared/gardening';
 import type { ChatEntry, Presence, SelfState, WorldState } from '../shared/protocol';
-import { PLOT_COUNT, type Point, villageMap } from '../shared/village';
+import { type Point, villageMap } from '../shared/village';
+import { arrival } from '../shared/walkable';
 import { Sound } from './audio';
 import { SCENE_SPOTS } from './render/atlas';
 import { el } from './ui/dom';
@@ -10,16 +31,7 @@ import { clear, plan } from './world';
 
 export type NetStatus = 'solo' | 'connecting' | 'online' | 'reconnecting';
 export type ModalName = 'style' | 'settings' | 'join';
-export type ActionKey =
-  | 'focus-start'
-  | 'focus-stop'
-  | 'buy-pot'
-  | 'place-pot'
-  | 'fountain'
-  | 'plant'
-  | 'harvest'
-  | 'style'
-  | 'wave';
+export type ActionKey = 'focus-start' | 'focus-stop' | 'buy-pot' | 'place-pot' | 'fountain' | 'tend' | 'style' | 'wave';
 
 export interface SoloMessage {
   who: string;
@@ -28,6 +40,7 @@ export interface SoloMessage {
 
 /** The player's own profile, as saved in this browser for solo play. */
 export interface Profile {
+  name: string;
   coins: number;
   /** Epoch start of the current solo focus session, or 0. */
   start: number;
@@ -35,7 +48,8 @@ export interface Profile {
   potted: boolean;
   bought: boolean;
   harvest: number;
-  plots: number[];
+  fruit: number;
+  ground: GroundState;
   messages: SoloMessage[];
   kind: string;
   accessory: string;
@@ -78,13 +92,15 @@ const SAVE_KEY = 'decko-village-riverside-v2';
 export const TOKEN_KEY = `${SAVE_KEY}-room-tokens`;
 
 export const defaultProfile = (): Profile => ({
+  name: '',
   coins: STARTING_COINS,
   start: 0,
   paid: 0,
   potted: false,
   bought: false,
   harvest: 0,
-  plots: Array<number>(PLOT_COUNT).fill(0),
+  fruit: 0,
+  ground: emptyGround(),
   messages: [],
   kind: 'red',
   accessory: 'none',
@@ -104,14 +120,12 @@ function readSaved(key: string): Record<string, unknown> {
   }
 }
 
-/** Center of a farm plot. */
-export function plotCenter(index: number): Point {
-  const r = villageMap.plots[index]!;
-  return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
-}
-
 export class Game {
-  state: Profile = { ...defaultProfile(), ...readSaved(SAVE_KEY) };
+  state: Profile = (() => {
+    const { ground, plots, ...other } = readSaved(SAVE_KEY);
+    const loaded = groundSchema.safeParse(ground);
+    return { ...defaultProfile(), ...other, ground: loaded.success ? loaded.data : expandLegacyBeds(plots) };
+  })();
   /** The solo profile, parked while online. */
   soloState: Profile = this.state;
   slot = 0;
@@ -126,27 +140,24 @@ export class Game {
   draft: StyleDraft | null = null;
   modal: ModalName | null = null;
   composing = false;
+  arriving = false;
   activeRoom = '';
   /** Foot position in world pixels. */
   p: Point = { x: 468, y: 472 };
   route: Point[] = [];
   target: { goal: Point; action: (() => void) | null } | null = null;
   friendChat = false;
-  chosenPlot: number | null = null;
+  tool: Tool = 'hand';
+  heading: Point = { x: 0, y: 1 };
   /** Seconds since the scene started; drives animation. */
   t = 0;
   toastUntil = 0;
-  /** -1 faces left, 1 faces right. */
-  face = 1;
   walked = false;
-  wasWalking = false;
-  land = 0;
+  restAt = -Infinity;
   vx = 0;
   vy = 0;
   fx: Fx[] = [];
   lastStep = 0;
-  lastStop = 0;
-  plotCooldown = 0;
   netStatus: NetStatus = 'solo';
   retryCount = 0;
   retryTimer = 0;
@@ -178,8 +189,11 @@ export class Game {
     for (const [name, place] of Object.entries(villageMap.places)) this.places[name] = { ...place };
     this.places.home = { ...this.homePlace(0), label: '내 집' };
     this.places.pot = this.potPlace(0);
+    this.places.farm!.label = '들판';
+    delete this.places.bench;
+    delete this.places.picnic;
     if (this.state.start) {
-      this.p = { ...this.places.home };
+      this.p = arrival(this.places.home!);
       queueMicrotask(() => this.sync());
     }
   }
@@ -247,7 +261,7 @@ export class Game {
   /** Applies the server's view of my profile. */
   palette(self: SelfState): void {
     this.onlineSelf = self;
-    for (const k of ['coins', 'bought', 'potted', 'kind', 'accessory', 'roof', 'decor', 'harvest'] as const) {
+    for (const k of ['coins', 'bought', 'potted', 'kind', 'accessory', 'roof', 'decor', 'harvest', 'fruit'] as const) {
       if (self[k] !== undefined) (this.state as unknown as Record<string, unknown>)[k] = self[k];
     }
     this.state.start = self.focusStarted ?? (self.busyUntil ? self.busyUntil - FOCUS_MS : 0);
@@ -261,19 +275,11 @@ export class Game {
 
   /** Applies a world broadcast, ignoring stale revisions. */
   world(w: WorldState | undefined): void {
-    if (!w || !Array.isArray(w.plots) || w.plots.length !== PLOT_COUNT) return;
+    if (!w) return;
     if (Number.isFinite(w.serverNow)) this.clockSkew = w.serverNow! - Date.now();
     if (this.worldState && w.rev < this.worldState.rev) return;
-    if (this.worldState && w.rev > this.worldState.rev) {
-      for (let i = 0; i < PLOT_COUNT; i++) {
-        if (w.plots[i] !== this.worldState.plots[i]) {
-          const f = plotCenter(i);
-          this.burst(f.x, f.y, w.plots[i] ? 'water' : 'bloom');
-        }
-      }
-    }
     this.worldState = w;
-    this.state.plots = w.plots.slice();
+    this.state.ground = w.ground ?? expandLegacyBeds(w.plots);
     this.worldReady = true;
   }
 
@@ -283,7 +289,7 @@ export class Game {
       this.notice('스페이스와 연결된 뒤 다시 해 봐.');
       return false;
     }
-    const key = `${action}:${fields.index ?? ''}`;
+    const key = `${action}:${fields.op ?? ''}:${fields.index ?? ''}`;
     if (this.actionPending.has(key)) return false;
     const id = crypto.randomUUID?.() ?? `${Math.random().toString(36).slice(2)}-${++this.actionNo}`;
     this.actionPending.set(key, id);
@@ -343,13 +349,6 @@ export class Game {
     return key;
   }
 
-  currentPlot(): number {
-    if (this.chosenPlot != null && this.near() === 'farm') return this.chosenPlot;
-    let i = 0;
-    for (let j = 0; j < PLOT_COUNT; j++) if (this.distanceTo(plotCenter(j)) < this.distanceTo(plotCenter(i))) i = j;
-    return i;
-  }
-
   private distanceTo(q: Point): number {
     return Math.hypot(this.p.x - q.x, this.p.y - q.y);
   }
@@ -360,46 +359,126 @@ export class Game {
       this.notice('집중을 마치면 나갈 수 있어.');
       return false;
     }
-    this.route = plan(this.p, goal);
+    this.route = plan(this.p, goal, (x, y) => this.isClear(x, y));
     this.target = this.route.length ? { goal, action } : null;
     if (!this.route.length) this.notice('그쪽으로는 걸어갈 수 없어.');
     return !!this.route.length;
   }
 
-  garden(i: number): void {
-    if (Date.now() < this.plotCooldown) return;
-    const stamp = this.state.plots[i];
+  equip(tool: Tool): void {
+    if (this.state.start || this.modal || this.tool === tool) return;
+    this.tool = tool;
+    this.route = [];
+    this.target = null;
+  }
+
+  aimCell(): number {
+    return cellAt({ x: this.p.x + this.heading.x * 39, y: this.p.y + this.heading.y * 39 });
+  }
+
+  landHint(): LandAction | null {
     const now = this.worldNow();
-    const f = plotCenter(i);
-    if (this.owner) {
-      if (stamp && now - stamp < GROW_MS) {
-        this.notice('새싹이 크는 중이야.');
-        return;
+    const ground = this.state.ground;
+    if (this.tool !== 'hand') return landAction(ground, this.tool, this.aimCell(), now);
+    const ahead = this.aimCell();
+    let best: LandAction | null = null;
+    let distance = 51;
+    for (const [i] of gridObjects(ground)) {
+      const d = this.distanceTo(cellCenter(i));
+      if (d >= distance) continue;
+      const action = landAction(ground, 'hand', i, now);
+      if (action) {
+        best = action;
+        distance = d;
       }
-      this.locationAction(stamp ? 'harvest' : 'plant', { index: i });
-      return;
     }
-    if (!stamp) {
-      this.state.plots[i] = now;
-      this.burst(f.x, f.y, 'water');
-      this.sound.beep(440, 0.07);
-      this.notice('씨앗을 심고 물을 줬어. 잠시 뒤에 자라.');
-    } else if (now - stamp >= GROW_MS) {
-      this.state.plots[i] = 0;
-      this.state.harvest++;
-      this.burst(f.x, f.y, 'bloom');
-      this.sound.beep(660, 0.1);
-      this.notice(`수확했어! 수확 기록 ${this.state.harvest}개`);
+    if (best) return best;
+    // Hands can also pick what's immediately underfoot, not just the tile in front.
+    return landAction(ground, 'hand', ahead, now) ?? landAction(ground, 'hand', cellAt(this.p), now);
+  }
+
+  /** Returns true if the user's tap selected a tool action instead of ordinary walking. */
+  tapLand(point: Point): boolean {
+    const ground = this.state.ground;
+    const now = this.worldNow();
+    const picked = hitObject(ground, point, now);
+    const index = picked >= 0 ? picked : cellAt(point);
+    const action = landAction(ground, this.tool, index, now);
+    if (!action) {
+      const obj = objectAt(ground, index);
+      if (obj && treeObject(obj) && this.tool === 'hand') {
+        this.notice('열매가 자라는 중이야.');
+        return true;
+      }
+      if (this.tool === 'hand') return false;
+      this.notice(
+        groundKind(ground, index, now) === 'seed' ? '새싹이 크는 중이야.' : '이 자리는 이 도구로 가꿀 수 없어.',
+      );
+      return true;
+    }
+    const spot = actionSpot(action.index)!;
+    const d = this.distanceTo(spot);
+    const needsSpace = (action.op === 'plant-tree' || action.op === 'place-bench') && d < 29;
+    if (d <= REACH - 5 && !needsSpace) {
+      this.route = [];
+      this.target = null;
+      this.tend(action);
     } else {
-      this.notice('새싹이 크는 중이야.');
+      const stand =
+        d < 1
+          ? { x: spot.x, y: spot.y + 35 }
+          : {
+              x: spot.x + ((this.p.x - spot.x) * 35) / d,
+              y: spot.y + ((this.p.y - spot.y) * 35) / d,
+            };
+      this.go(this.isClear(stand.x, stand.y) ? stand : spot, () => this.tend(action));
+    }
+    return true;
+  }
+
+  private tend({ op, index }: LandAction): void {
+    if (this.state.start || this.modal) return;
+    const spot = actionSpot(index);
+    if (!spot || this.distanceTo(spot) > REACH) return void this.notice('조금 더 가까이 가 봐.');
+    if (op === 'rest') {
+      this.restAt = this.t;
+      this.notice('여기서 잠깐 쉬어 가.');
       return;
     }
+    if (this.netStatus !== 'solo') return void this.locationAction('tend', { op, index });
+    const text = tendGround(this.state.ground, this.p, op, index, this.worldNow());
+    if (!text) return void this.notice(op === 'fruit' ? '과일이 다시 자라는 중이야.' : '이 자리는 이미 달라졌어.');
+    this.state.ground = { ...this.state.ground };
+    if (op === 'fruit') this.state.fruit++;
+    if (op === 'reap') this.state.harvest++;
+    this.tended(op, index);
+    this.notice(text);
     this.save();
   }
 
-  /** Does whatever the current spot offers. */
-  act(key: string | null = this.near()): void {
+  tended(op: string, index: number): void {
+    const p = cellCenter(index);
+    if (p && (op === 'fruit' || op === 'reap')) this.burst(p.x, p.y - (op === 'fruit' ? 32 : 4), 'bloom');
+    this.restAt = this.t;
+    this.sound.beep(op === 'reap' || op === 'fruit' ? 570 : 330, 0.06);
+  }
+
+  /** Explicit destinations (such as the focus button) do not use the equipped tool. */
+  act(key?: string | null): void {
     this.sync();
+    if (key === undefined && !this.state.start) {
+      const hint = this.landHint();
+      if (hint) return void this.tend(hint);
+      if (this.tool !== 'hand') {
+        this.notice(
+          groundKind(this.state.ground, this.aimCell(), this.worldNow()) === 'seed'
+            ? '새싹이 크는 중이야.'
+            : '앞에 가꿀 수 있는 땅을 바라봐.',
+        );
+        return;
+      }
+    }
+    if (key === undefined) key = this.near();
     if (this.owner) {
       if (this.state.start) return void this.locationAction('focus-stop');
       if (key === 'home') return void this.locationAction('focus-start');
@@ -414,7 +493,7 @@ export class Game {
       this.publish(true);
       this.notice('집중을 마쳤어.');
     } else if (key === 'home') {
-      this.p = { ...this.places.home! };
+      this.p = arrival(this.places.home!);
       this.state.start = Date.now();
       this.state.paid = 0;
       this.route = [];
@@ -424,8 +503,7 @@ export class Game {
       this.save();
       this.publish(true);
       this.notice('집 안에서 일하는 중. 동료에게는 집 외관만 보여.');
-    } else if (key === 'farm') this.garden(this.currentPlot());
-    else if (key === 'shop') {
+    } else if (key === 'shop') {
       if (this.state.bought || this.state.potted) return void this.notice('이 시연의 화분은 한 개야.');
       if (this.state.coins < POT_PRICE) return void this.notice(`화분은 ${POT_PRICE}코인. 집에서 조금 일해 볼까?`);
       this.state.coins -= POT_PRICE;
@@ -441,22 +519,8 @@ export class Game {
       this.notice('집 앞에 화분을 놓았어!');
     } else if (key === 'plaza') this.toggleChat();
     else if (key === 'trail') this.notice('광장보다 한적한 과수원길이야. 더 걸으면 피크닉 벤치가 나와.');
-    else if (key === 'picnic') {
-      this.land = 1;
-      this.lastStop = this.t;
-      this.notice('과수원에서 잠깐 앉아 쉬었어.');
-      this.sound.beep(290, 0.12);
-    } else if (key === 'fruit') {
-      this.burst(SCENE_SPOTS.fruitTree.x, SCENE_SPOTS.fruitTree.y, 'bloom');
-      this.notice('나뭇가지가 살짝 흔들렸어.');
-      this.sound.beep(520, 0.12);
-    } else if (key === 'mail') this.notice('우체통은 비어 있어. 광장에 나가서 인사해 볼까?');
-    else if (key === 'bench') {
-      this.land = 1;
-      this.lastStop = this.t;
-      this.notice('벤치에 잠깐 쉬어 가.');
-      this.sound.beep(320, 0.12);
-    } else if (key === 'fount') {
+    else if (key === 'mail') this.notice('우체통은 비어 있어. 광장에 나가서 인사해 볼까?');
+    else if (key === 'fount') {
       this.burst(SCENE_SPOTS.fountainMist.x, SCENE_SPOTS.fountainMist.y, 'water');
       this.sound.beep(410, 0.1);
       this.notice('분수 물소리가 시원하다.');
@@ -500,13 +564,14 @@ export class Game {
     this.slot = Number.isInteger(n) && villageMap.homes[n] ? n : 0;
     this.places.home = { ...this.homePlace(this.slot), label: '내 집' };
     this.places.pot = { ...this.potPlace(this.slot), label: '화분 자리' };
-    this.p = { ...this.places.home };
+    this.p = arrival(this.places.home!);
+    this.heading = { x: 0, y: 1 };
     this.route = [];
     this.target = null;
   }
 
   /** Whether a tap on the ground is on walkable ground (used when resuming). */
   isClear(x: number, y: number): boolean {
-    return clear(x, y);
+    return clear(x, y) && !blockedByObject(this.state.ground, x, y);
   }
 }

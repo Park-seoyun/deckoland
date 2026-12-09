@@ -26,15 +26,72 @@ export interface SpriteFrame {
   h: number;
   /** On-screen width in world pixels. */
   width: number;
-  /** Horizontal origin as a fraction of the crop, aligned with the feet. */
+  /** Plant point as fractions of the crop, aligned with the actual toes. */
   foot: number;
+  sole: number;
+  /** Two eye rectangles (left, top, right, bottom) in normalized crop coordinates. */
+  eyes: [EyeBox, EyeBox];
 }
 
+type EyeBox = [number, number, number, number];
+
 export const SPRITES: Record<string, SpriteFrame> = {
-  red: { image: 'red', x: 98, y: 188, w: 1115, h: 815, width: 70, foot: 0.49 },
-  yellow: { image: 'cast', x: 630, y: 227, w: 415, h: 332, width: 57, foot: 0.46 },
-  blue: { image: 'cast', x: 1153, y: 186, w: 397, h: 373, width: 55, foot: 0.48 },
-  green: { image: 'cast', x: 1634, y: 274, w: 479, h: 284, width: 63, foot: 0.53 },
+  red: {
+    image: 'red',
+    x: 98,
+    y: 188,
+    w: 1115,
+    h: 815,
+    width: 65,
+    foot: 0.49,
+    sole: 0.99,
+    eyes: [
+      [0.259, 0.324, 0.354, 0.562],
+      [0.625, 0.324, 0.721, 0.562],
+    ],
+  },
+  yellow: {
+    image: 'cast',
+    x: 630,
+    y: 227,
+    w: 415,
+    h: 332,
+    width: 57,
+    foot: 0.46,
+    sole: 0.984,
+    eyes: [
+      [0.229, 0.343, 0.414, 0.497],
+      [0.492, 0.256, 0.675, 0.407],
+    ],
+  },
+  blue: {
+    image: 'cast',
+    x: 1153,
+    y: 186,
+    w: 397,
+    h: 373,
+    width: 55,
+    foot: 0.48,
+    sole: 0.986,
+    eyes: [
+      [0.28, 0.383, 0.385, 0.574],
+      [0.593, 0.225, 0.695, 0.415],
+    ],
+  },
+  green: {
+    image: 'cast',
+    x: 1634,
+    y: 274,
+    w: 479,
+    h: 284,
+    width: 63,
+    foot: 0.53,
+    sole: 0.976,
+    eyes: [
+      [0.455, 0.391, 0.589, 0.58],
+      [0.72, 0.391, 0.87, 0.581],
+    ],
+  },
 };
 
 export function frameFor(kind: string): string {
@@ -51,12 +108,8 @@ export const ROOF_COLORS: Record<string, string> = {
   plum: '#9a6d9b',
 };
 
-/**
- * Fixed spots in the painting that effects anchor to: the yellow NPC's bench (NPC positions
- * themselves come from the map's `npcs` layer), the fountain's upper basin and the tangerine tree.
- */
+/** Fixed spots in the painting that effects anchor to: the bench and the fountain's upper basin. */
 export const SCENE_SPOTS = {
   benchNpc: { x: 1458, y: 642 },
   fountainMist: { x: 1327, y: 629 },
-  fruitTree: { x: -1003, y: 141 },
 } as const;

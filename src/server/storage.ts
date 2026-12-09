@@ -2,6 +2,7 @@
 // The whole village (plots, profiles, chat history) is one JSON row; migrations
 // are versioned so later schema changes can split account data from village data.
 import { z } from 'zod';
+import { expandLegacyBeds, groundSchema } from '../shared/gardening';
 import { PLOT_COUNT } from '../shared/village';
 import { emptySpace, type Space } from './rules';
 
@@ -48,6 +49,7 @@ const profileSchema = z.object({
   bought: z.boolean(),
   potted: z.boolean(),
   harvest: z.number(),
+  fruit: z.number().default(0),
   focusStarted: z.number(),
   busyUntil: z.number(),
   paid: z.number(),
@@ -57,6 +59,7 @@ const profileSchema = z.object({
 const spaceSchema = z.object({
   rev: z.number(),
   plots: z.array(z.number()),
+  ground: groundSchema.optional(),
   profiles: z.array(profileSchema),
   messages: z.array(z.object({ type: z.literal('chat'), id: z.string(), name: z.string(), text: z.string() })),
 });
@@ -82,7 +85,8 @@ export class VillageStore {
       console.error('village_world payload failed validation; starting from an empty space', parsed.error.message);
       return emptySpace();
     }
-    return { ...parsed.data, plots: normalizePlots(parsed.data.plots) };
+    const plots = normalizePlots(parsed.data.plots);
+    return { ...parsed.data, plots, ground: parsed.data.ground ?? expandLegacyBeds(plots) };
   }
 
   write(space: Space): void {

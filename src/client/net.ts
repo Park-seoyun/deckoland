@@ -1,7 +1,8 @@
 // Client side of the shared space: connect, rejoin with the saved token, and apply server messages.
+import { INVITE_PATTERN } from '../shared/content';
 import type { ChatEntry, Presence, SelfState } from '../shared/protocol';
-import { PLOT_COUNT, type Point } from '../shared/village';
-import { defaultProfile, type Game, type Peer, plotCenter, TOKEN_KEY } from './app';
+import type { Point } from '../shared/village';
+import { defaultProfile, type Game, type Peer, TOKEN_KEY } from './app';
 import { SCENE_SPOTS } from './render/atlas';
 import { el } from './ui/dom';
 
@@ -11,6 +12,8 @@ export interface NetHooks {
   /** Repaints the chat log after room history changes. */
   drawLog(): void;
   closePanel(): void;
+  connectFailed?(message: string): void;
+  entered?(): void;
 }
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -37,9 +40,23 @@ interface EffectMessage {
   index?: number;
 }
 
-export function connect(game: Game, room: string, name: string, hooks: NetHooks, resuming = false): void {
+export function connect(
+  game: Game,
+  room: string,
+  name: string,
+  hooks: NetHooks,
+  { resuming = false, kind, create = false }: { resuming?: boolean; kind?: string; create?: boolean } = {},
+): void {
   if (__BUILD_TARGET__ === 'solo') {
-    game.notice('이 파일은 혼자 플레이할 수 있어. 함께 하려면 동봉된 서버를 실행해.');
+    const text = '이 파일은 혼자 플레이할 수 있어. 함께 하려면 동봉된 서버를 실행해.';
+    game.notice(text);
+    hooks.connectFailed?.(text);
+    return;
+  }
+  if (location.hostname === 'land.decko.party' && !INVITE_PATTERN.test(room)) {
+    const text = '마을 초대 링크나 32자리 코드를 확인해 줘.';
+    game.notice(text);
+    hooks.connectFailed?.(text);
     return;
   }
   clearTimeout(game.retryTimer);
@@ -50,7 +67,6 @@ export function connect(game: Game, room: string, name: string, hooks: NetHooks,
   game.netStatus = resuming ? 'reconnecting' : 'connecting';
   el('net').textContent = resuming ? '다시 연결 중' : '연결 중';
   if (!resuming) {
-    game.places.farm!.label = '내 텃밭';
     game.retryCount = 0;
     if (game.owner) game.state = game.soloState;
     game.owner = null;
@@ -70,7 +86,14 @@ export function connect(game: Game, room: string, name: string, hooks: NetHooks,
   );
   game.socket = ws;
 
-  ws.onopen = () => game.send({ type: 'join', room, name, token: game.roomTokens[game.tokenKey(room, name)] });
+  let failure = '';
+  const deadline = window.setTimeout(() => {
+    if (game.socket !== ws) return;
+    failure = '마을 응답을 기다리다 끊겼어. 다시 시도해 줘.';
+    ws.close();
+  }, 9_000);
+  ws.onopen = () =>
+    game.send({ type: 'join', room, name, kind, create, token: game.roomTokens[game.tokenKey(room, name)] });
 
   ws.onmessage = (event) => {
     if (game.socket !== ws) return;
@@ -82,6 +105,7 @@ export function connect(game: Game, room: string, name: string, hooks: NetHooks,
     }
     const type = m.type;
     if (type === 'welcome') {
+      window.clearTimeout(deadline);
       const oldPos = { ...game.p };
       const oldSlot = game.slot;
       // Solo and online profiles are separate saves; only the display settings carry over.
@@ -99,7 +123,6 @@ export function connect(game: Game, room: string, name: string, hooks: NetHooks,
       game.setSlot(m.slot as number);
       if (resuming && oldSlot === game.slot && game.isClear(oldPos.x, oldPos.y)) game.p = oldPos;
       game.netStatus = 'online';
-      game.places.farm!.label = '공용 텃밭';
       game.retryCount = 0;
       game.actionPending.clear();
 
@@ -117,10 +140,12 @@ export function connect(game: Game, room: string, name: string, hooks: NetHooks,
       if (Number.isFinite(m.serverNow)) game.clockSkew = (m.serverNow as number) - Date.now();
       game.world(m.world as never);
       game.palette(m.self as SelfState);
-      el('net').textContent = `${room} · 연결됨`;
+      el('net').textContent = '스페이스';
       hooks.drawLog();
       game.publish(true);
+      const inArrival = game.arriving;
       hooks.closePanel();
+      if (!inArrival && !resuming) hooks.entered?.();
       game.notice(`마을 ${room}에 들어왔어.`);
     } else if (type === 'world') game.world((m.world ?? m) as never);
     else if (type === 'state') {
@@ -150,15 +175,20 @@ export function connect(game: Game, room: string, name: string, hooks: NetHooks,
         game.queued++;
         if (!game.state.start) el('chatToggle').textContent = `채팅 ${game.queued}`;
       }
-    } else if (type === 'error') game.notice((m.message as string) || '마을에 들어오지 못했어.');
+    } else if (type === 'error') {
+      failure = (m.message as string) || '마을에 들어오지 못했어.';
+      game.notice(failure);
+      if (!game.owner) hooks.connectFailed?.(failure);
+    }
   };
 
   ws.onerror = () => {
     if (game.socket !== ws) return;
-    if (!game.owner && !resuming) game.notice('게임 서버에 연결되지 않았어. URL과 스페이스 코드를 확인해.');
+    if (!game.owner && !resuming) failure = '서버에 연결하지 못했어. 마을 주소와 연결을 확인해 줘.';
   };
 
   ws.onclose = () => {
+    window.clearTimeout(deadline);
     if (game.socket !== ws) return;
     game.worldReady = false;
     game.actionPending.clear();
@@ -170,7 +200,10 @@ export function connect(game: Game, room: string, name: string, hooks: NetHooks,
       game.target = null;
       if (game.retryCount < 4) {
         const wait = 700 * 2 ** game.retryCount++;
-        game.retryTimer = window.setTimeout(() => connect(game, game.roomName, game.profileName, hooks, true), wait);
+        game.retryTimer = window.setTimeout(
+          () => connect(game, game.roomName, game.profileName, hooks, { resuming: true }),
+          wait,
+        );
       } else {
         el('net').textContent = '재연결 필요';
         game.notice('연결이 돌아오면 스페이스 버튼에서 다시 들어가 줘.');
@@ -178,6 +211,8 @@ export function connect(game: Game, room: string, name: string, hooks: NetHooks,
     } else {
       game.netStatus = 'solo';
       el('net').textContent = '혼자';
+      game.notice(failure || '마을에 들어가지 못했어.');
+      hooks.connectFailed?.(failure || '마을에 들어가지 못했어.');
       hooks.drawLog();
     }
   };
@@ -199,19 +234,21 @@ export function leaveSpace(game: Game, hooks: NetHooks): void {
   game.actionPending.clear();
   game.activeRoom = '';
   game.netStatus = 'solo';
-  game.places.farm!.label = '내 텃밭';
   el('net').textContent = '혼자';
   game.setSlot(0);
   hooks.drawLog();
   hooks.closePanel();
+  hooks.entered?.();
   game.notice('혼자 보는 마을로 돌아왔어.');
 }
 
 function onResult(game: Game, m: ResultMessage, hooks: NetHooks): void {
-  let action = '';
+  let action: string | undefined;
+  let op: string | undefined;
+  let index: string | undefined;
   for (const [k, v] of game.actionPending) {
     if (v === m.id) {
-      action = k.split(':')[0]!;
+      [action, op, index] = k.split(':');
       game.actionPending.delete(k);
       break;
     }
@@ -219,8 +256,8 @@ function onResult(game: Game, m: ResultMessage, hooks: NetHooks): void {
   if (Number.isFinite(m.serverNow)) game.clockSkew = m.serverNow! - Date.now();
   game.palette(m.self);
   if (m.message) game.notice(m.message);
+  if (m.ok && action === 'tend' && op && index) game.tended(op, Number(index));
   if (m.ok && action === 'style' && game.modal === 'style') hooks.closePanel();
-  if (m.ok && (action === 'plant' || action === 'harvest')) game.plotCooldown = Date.now() + 440;
   if (m.ok && (action === 'plant' || action === 'harvest' || action === 'place-pot'))
     game.sound.beep(action === 'plant' ? 430 : 610, 0.065);
 }
@@ -239,12 +276,5 @@ function onEffect(game: Game, m: EffectMessage): void {
     game.burst(SCENE_SPOTS.fountainMist.x, SCENE_SPOTS.fountainMist.y, 'water');
     if (distance(game.p, game.places.fount!) < 210) game.sound.beep(380, 0.06);
   }
-  if (action === 'plant' || action === 'harvest' || action === 'place-pot' || action === 'style') {
-    if (Number.isInteger(m.index) && m.index! >= 0 && m.index! < PLOT_COUNT) {
-      const z = plotCenter(m.index!);
-      if (distance(game.p, z) < 340 && action === 'plant') game.noteEvent(`${who}님이 씨앗을 심었어.`);
-      if (distance(game.p, z) < 340 && action === 'harvest') game.noteEvent(`${who}님이 작물을 거뒀어.`);
-    }
-    if (action === 'place-pot') game.noteEvent(`${who}님이 집 앞에 화분을 놓았어.`);
-  }
+  if (action === 'place-pot') game.noteEvent(`${who}님이 집 앞에 화분을 놓았어.`);
 }

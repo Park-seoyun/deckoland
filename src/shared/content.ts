@@ -26,10 +26,12 @@ export const CHAT_MAX_LENGTH = 140;
 export const NAME_MAX_LENGTH = 24;
 
 export const ROOM_PATTERN = /^[a-zA-Z0-9_-]{1,32}$/;
+export const INVITE_PATTERN = /^[0-9a-f]{32}$/;
 export const TOKEN_PATTERN = /^[a-f0-9-]{36}$/;
 export const ACTION_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-export type DeckoKind = 'red' | 'yellow' | 'blue' | 'green' | 'pink' | 'purple' | 'mint' | 'coral';
+export const PLAYABLE_DECKOS = ['red', 'yellow', 'blue', 'green'] as const;
+export type DeckoKind = (typeof PLAYABLE_DECKOS)[number] | 'pink' | 'purple' | 'mint' | 'coral';
 export const DECKO_KINDS: readonly DeckoKind[] = ['red', 'yellow', 'blue', 'green', 'pink', 'purple', 'mint', 'coral'];
 
 export type Accessory = 'none' | 'leaf' | 'flower' | 'glasses';

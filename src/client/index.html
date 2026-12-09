@@ -34,11 +34,20 @@
         <div id="spaceEvent" class="glass" role="status" aria-live="polite" hidden></div>
         <div id="joystick" aria-hidden="true"><i id="joystickNub"></i></div>
         <div id="help" class="help">이동 WASD · 땅 탭　행동 E</div>
+        <nav id="tools" class="glass toolbelt" aria-label="마을 가꾸기 도구">
+          <button type="button" data-tool="hand" aria-keyshortcuts="1" aria-pressed="true"><kbd aria-hidden="true">1</kbd>손</button>
+          <button type="button" data-tool="hoe" aria-keyshortcuts="2" aria-pressed="false"><kbd aria-hidden="true">2</kbd>괭이</button>
+          <button type="button" data-tool="path" aria-keyshortcuts="3" aria-pressed="false"><kbd aria-hidden="true">3</kbd>길</button>
+          <button type="button" data-tool="tree" aria-keyshortcuts="4" aria-pressed="false"><kbd aria-hidden="true">4</kbd>묘목</button>
+          <button type="button" data-tool="bench" aria-keyshortcuts="5" aria-pressed="false"><kbd aria-hidden="true">5</kbd>벤치</button>
+          <button type="button" data-tool="mat" aria-keyshortcuts="6" aria-pressed="false"><kbd aria-hidden="true">6</kbd>매트</button>
+          <span id="fruitCount" hidden></span>
+        </nav>
 
         <div class="bottom">
           <nav class="dock glass" aria-label="마을 바로가기">
             <button data-go="home"><span class="icon">⌂</span>내 집</button>
-            <button data-go="farm"><span class="icon">♧</span>텃밭</button>
+            <button data-go="farm"><span class="icon">♧</span>들판</button>
             <button data-go="plaza"><span class="icon">♨</span>광장</button>
             <button data-go="trail" class="extra"><span class="icon">♧</span>산책길</button>
             <button id="wardrobe"><span class="icon">✿</span>꾸미기</button>
@@ -70,6 +79,34 @@
         <progress id="focusProgress" aria-label="집중 진행률" max="1" value="0"></progress>
         <button id="leaveHome" class="hudbtn green">집중 끝내기</button>
       </section>
+
+      <dialog id="arrival" aria-labelledby="arrival-title">
+        <div class="arrival-landscape" aria-hidden="true"><canvas id="arrival-landscape" width="630" height="740"></canvas><span>덱코랜드</span></div>
+        <div class="arrival-content">
+          <h1 id="arrival-title">강변 마을에 온 걸 환영해</h1>
+          <form class="stack" id="arrival-identity">
+            <label for="arrival-name">마을에서 부를 이름</label>
+            <input id="arrival-name" maxlength="24" placeholder="예: 민트" required autocomplete="nickname" />
+            <fieldset class="join-avatars">
+              <legend>내 덱코</legend>
+              <div class="avatar-options" id="arrival-avatars"></div>
+            </fieldset>
+            <button class="hudbtn green">마을 고르기</button>
+          </form>
+          <form class="stack" id="arrival-destination" hidden>
+            <p id="arrival-traveller"></p>
+            <button type="button" class="hudbtn green" id="arrival-solo">혼자 시작하기</button>
+            <button type="button" class="hudbtn" id="arrival-new">새 스페이스 만들기</button>
+            <div id="arrival-invite">
+              <label for="arrival-code">초대 링크 또는 마을 코드</label>
+              <div class="invite-entry"><input id="arrival-code" autocomplete="off" autocapitalize="none" />
+                <button class="hudbtn" id="arrival-join">참가</button></div>
+            </div>
+            <button type="button" class="textbtn" id="arrival-back">← 이름과 외형으로</button>
+            <p role="status" id="arrival-status"></p>
+          </form>
+        </div>
+      </dialog>
 
       <section id="drawer" hidden>
         <div class="panel" role="dialog" aria-modal="true" aria-label="마을 메뉴">
@@ -128,17 +165,30 @@
 
           <div data-panel="join" hidden>
             <h2>동료와 같은 마을에</h2>
-            <p>실행 중인 같은 서버에서 동일한 방 코드를 입력하면 함께 걷고 채팅할 수 있어. 파일만 열면 혼자 플레이하는 모드야.</p>
+            <p>같은 서버에서 마을 코드를 맞추면 함께 놀 수 있어.</p>
             <form class="stack" id="joinForm">
               <label>
-                마을 코드
-                <input id="room" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" value="garden" />
+                초대 링크 또는 마을 코드
+                <input id="room" required maxlength="280" autocomplete="off" autocapitalize="none" />
               </label>
               <label>
                 내 이름
                 <input id="nickname" required maxlength="24" value="덱코" />
               </label>
+              <fieldset class="join-avatars">
+                <legend>첫 입장 외형</legend>
+                <div class="avatar-options">
+                  <label><input type="radio" name="join-kind" value="red" checked /><canvas width="96" height="66" aria-hidden="true"></canvas>빨강</label>
+                  <label><input type="radio" name="join-kind" value="yellow" /><canvas width="96" height="66" aria-hidden="true"></canvas>노랑</label>
+                  <label><input type="radio" name="join-kind" value="blue" /><canvas width="96" height="66" aria-hidden="true"></canvas>파랑</label>
+                  <label><input type="radio" name="join-kind" value="green" /><canvas width="96" height="66" aria-hidden="true"></canvas>초록</label>
+                </div>
+              </fieldset>
               <button class="hudbtn green">마을 들어가기</button>
+              <button type="button" class="hudbtn" id="createSpace">새 스페이스 만들기</button>
+              <button type="button" class="hudbtn" id="copyInvite" hidden>초대 링크 복사</button>
+              <input id="visibleInvite" readonly aria-label="초대 링크" hidden />
+              <p id="joinStatus" role="status"></p>
               <button type="button" class="hudbtn" id="leaveSpace" hidden>스페이스 나가기</button>
             </form>
           </div>

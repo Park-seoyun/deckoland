@@ -1,4 +1,5 @@
 // Keyboard, touch joystick and gamepad. Only the HUD and scene read these; the game never binds input itself.
+import { TOOLS } from '../../shared/gardening';
 import type { Game } from '../app';
 import { buttonEl, el } from './dom';
 
@@ -10,6 +11,10 @@ export interface InputActions {
 }
 
 const MOVE_KEYS = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's'];
+
+// Physical letter keys keep working on Korean layouts without intercepting chat composition.
+const PHYSICAL: Record<string, string> = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyE: 'e' };
+const keyName = (event: KeyboardEvent): string => PHYSICAL[event.code] ?? event.key.toLowerCase();
 
 export class Input {
   keys = new Set<string>();
@@ -44,22 +49,24 @@ export class Input {
   private bindKeyboard(): void {
     const game = this.game;
     window.addEventListener('keydown', (e) => {
+      if (game.arriving) return;
       if (e.key === 'Escape') {
         if (game.modal) this.actions.closePanel();
         else if (game.friendChat) this.actions.toggleChat();
+        else if (game.tool !== 'hand') game.equip('hand');
         return;
       }
       const target = e.target as HTMLElement | null;
       if (
         game.modal ||
         ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '') ||
-        e.isComposing ||
+        (e.isComposing && !PHYSICAL[e.code]) ||
         e.metaKey ||
         e.ctrlKey ||
         e.altKey
       )
         return;
-      const k = e.key.toLowerCase();
+      const k = keyName(e);
       if (MOVE_KEYS.includes(k)) {
         e.preventDefault();
         this.keys.add(k);
@@ -68,9 +75,12 @@ export class Input {
       } else if (k === 'e' && !e.repeat) {
         e.preventDefault();
         this.actions.act();
+      } else if (!e.repeat && !game.state.start && /^[1-6]$/.test(k)) {
+        e.preventDefault();
+        game.equip(TOOLS[Number(k) - 1]!);
       }
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('keyup', (e) => this.keys.delete(keyName(e)));
     window.addEventListener('blur', () => this.keys.clear());
   }
 
@@ -130,7 +140,7 @@ export class Input {
     stage.addEventListener(
       'wheel',
       (e) => {
-        if (e.ctrlKey || e.metaKey || (e.target as Element).closest('#log,.panel,select,input,textarea')) return;
+        if (e.ctrlKey || e.metaKey || (e.target as Element).closest('#log,.panel,dialog,select,input,textarea')) return;
         e.preventDefault();
       },
       { passive: false },
@@ -143,6 +153,7 @@ export class Input {
   /** Reads the gamepad once per frame: B closes, A acts, X waves, Y opens the wardrobe, stick/d-pad move. */
   poll(): void {
     const game = this.game;
+    if (game.arriving) return;
     let gp: Gamepad | undefined;
     try {
       gp = [...(navigator.getGamepads?.() ?? [])].find((p): p is Gamepad => !!p?.connected && p.mapping === 'standard');
@@ -163,6 +174,7 @@ export class Input {
         game.route = [];
         game.target = null;
       } else if (game.state.start) this.actions.act();
+      else if (game.tool !== 'hand') game.equip('hand');
     }
     const active = document.activeElement;
     if (game.modal) {
@@ -181,6 +193,8 @@ export class Input {
       this.gamePad = null;
     } else if (!['INPUT', 'TEXTAREA'].includes(active?.tagName ?? '')) {
       if (pressed(0)) this.actions.act();
+      const scroll = Number(pressed(5)) - Number(pressed(4));
+      if (scroll) game.equip(TOOLS[(TOOLS.indexOf(game.tool) + TOOLS.length + scroll) % TOOLS.length]!);
       if (pressed(2) && !buttonEl('wave').hidden) buttonEl('wave').click();
       if (pressed(3) && !game.state.start) this.actions.openPanel('style');
       const x = (buttons[15] ? 1 : 0) - (buttons[14] ? 1 : 0) + (gp.axes[0] ?? 0);

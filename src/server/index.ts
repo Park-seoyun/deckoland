@@ -1,5 +1,6 @@
 // Cloudflare Worker entry: static assets plus the `/village` WebSocket upgrade,
 // which is routed to the Durable Object named after the room code.
+import { INVITE_PATTERN } from '../shared/content';
 import { roomCode, VillageSpace } from './village';
 
 export { VillageSpace };
@@ -22,7 +23,8 @@ export default {
     if (!isUpgrade(request)) return new Response('WebSocket only', { status: 426 });
     if (request.headers.get('origin') !== url.origin) return new Response('Forbidden', { status: 403 });
     const room = roomCode(url.searchParams.get('room'));
-    if (!room) return new Response('Invalid room', { status: 400 });
+    if (!room || (url.hostname === 'land.decko.party' && !INVITE_PATTERN.test(room)))
+      return new Response('Invalid room', { status: 400 });
     return env.VILLAGES.get(env.VILLAGES.idFromName(room)).fetch(request);
   },
 } satisfies ExportedHandler<Env>;

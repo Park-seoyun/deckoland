@@ -1,6 +1,6 @@
 # 덱코랜드
 
-Phaser 4.2 + Cloudflare Workers(Durable Objects, SQLite) 기반의 공유 스페이스 게임. 방 코드마다 Durable Object 하나가 마을 상태를 정산하고, 클라이언트는 위치·채팅만 주고받습니다.
+Phaser 4.2 + Cloudflare Workers(Durable Objects, SQLite) 기반의 공유 스페이스 게임. 방마다 Durable Object 하나가 마을 상태를 정산하고, 클라이언트는 위치·채팅·행동을 주고받습니다.
 
 ## 설계와 개발 지침
 
@@ -27,7 +27,7 @@ bunx playwright install chromium   # 브라우저 테스트 최초 1회
 bun run test:e2e            # 브라우저 회귀 테스트 (입력·렌더링·공유 공간·오프라인 파일)
 bun run build               # dist/ (Worker 정적 에셋) + 덱코랜드 - 플레이.html (오프라인 단일 파일)
 bun run dev                 # 로컬 Wrangler dev + 클라이언트 자동 리빌드, 기본 http://127.0.0.1:8787 (`--port`로 변경)
-bunx wrangler deploy        # 배포 (아직 운영 계정에 배포하지 않았습니다)
+bunx wrangler deploy        # land.decko.party 운영 배포 (권한과 계정 확인 후)
 ```
 
 `bun run dev` 옵션: `--port`, `--host`, 환경변수 `DECKO_DO_LOCAL_DIR`(저장 경로, 기본 `.wrangler/village-dev`), `DECKO_INSPECTOR_PORT`, `DECKO_WRANGLER_CONFIG_DIR`.
@@ -49,9 +49,11 @@ tests/e2e/    Playwright 브라우저 테스트
 
 `maps/village.json`을 Tiled에서 열어 편집합니다. 게임이 읽는 레이어와 오브젝트 이름은 `src/shared/map.ts`의 스키마가 정의하고, `tests/unit/map.test.ts`가 검증합니다. 이미지 레이어의 `image` 경로는 Tiled 미리보기용이고, 실제 에셋은 `src/client/render/atlas.ts`가 번들에 포함합니다.
 
+`src/shared/scenery.ts`는 그림에 남아 있는 수풀과 화단의 실루엣·발밑 충돌 범위를 관리합니다. 배경의 돌길·울타리 텃밭·고정 벤치·피크닉 매트와 광장 포장은 걷어 냈습니다. `src/shared/gardening.ts`의 그리드는 저장 형식의 일부입니다. 묘목·나무·벤치·매트는 그리드에 놓이는 개별 오브젝트입니다. 화면 가장자리의 숲은 배경입니다.
+
 ### 렌더러
 
-`Phaser.AUTO`로 웹글(WebGL2)을 먼저 쓰고, WebGL이 없는 환경에서는 Canvas로 물러납니다. 두 경로 모두 `bun run test:e2e`가 검증합니다(WebGL 끈 브라우저로 Canvas 폴백 테스트). 같은 장면을 두 렌더러로 찍으면 스프라이트 외곽선의 필터링 차이(1픽셀, 0.5% 이내)만 다릅니다.
+월드는 `Phaser.CANVAS`로 그립니다. Chromium에서 WebGL 텍스처 일부가 삼각형으로 잘리는 현상을 확인해 Canvas로 전환했습니다. 게임용 아바타는 원본 초상에서 방향·발 디딤 프레임을 만들고, 확대·축소용 샘플링과 HiDPI 버퍼를 사용합니다. `bun run test:e2e`가 DPR 2의 입력과 WebGL이 꺼진 브라우저를 검증합니다.
 
 ### 두 빌드 타깃
 
@@ -65,10 +67,16 @@ tests/e2e/    Playwright 브라우저 테스트
 
 - WASD·방향키·땅 탭, 터치 스틱. E 또는 상황 버튼으로 행동합니다.
 - 표준 매핑 패드: 왼쪽 스틱/방향 버튼 이동, A 행동, B 닫기/정지, X 인사, Y 꾸미기.
-- 공동 텃밭에서 씨앗·수확은 같은 방에 보이고, 코인으로 산 화분·지붕·장식은 서버 재시작 뒤에도 남습니다.
+- 처음 방문하면 이름과 외형을 정한 다음 혼자 시작하거나 새 스페이스를 만들거나 초대 링크로 들어갑니다. 이미 들어간 스페이스에서는 메뉴에서 초대 링크를 복사할 수 있습니다.
+- `1` 손: 풀 뽑기·과일 따기 · `2` 괭이: 일구기·심기·수확·나무 뽑기 · `3` 길: 놓기·걷기 · `4` 묘목 · `5` 벤치 · `6` 매트. 도구를 선택하고 땅을 탭하거나, 바라보는 칸에서 `E`를 씁니다. 같은 도구로 벤치와 매트를 거둘 수 있습니다.
+- 같은 방의 땅·나무·가구와 집 장식은 서버를 다시 띄워도 남습니다. 혼자 할 때의 변경은 그 브라우저에 따로 남습니다.
 - 집중하면 내 화면은 집 단면으로 줌인되고, 다른 사람은 집 외관과 팻말만 봅니다(내부 좌표는 공유되지 않음).
 - 시연 시간: 집중 최대 60초(5초당 +2코인), 작물 14초.
-- 방 코드는 제품용 인증이 아니며, 복귀 자격은 브라우저가 기억한 토큰을 사용합니다. 공개 서비스 전에 계정/초대 권한, 백업, 접근 제어, 부하 검증이 필요합니다.
+- 이름과 외형은 브라우저의 프로필이지 계정 로그인이 아닙니다. 초대 링크는 아는 사람만 들어오는 방식이며 전달된 링크는 다시 쓸 수 있습니다. 프로필 복귀는 브라우저의 토큰을 사용합니다.
+
+## 운영 배포
+
+`main` 푸시와 `workflow_dispatch`는 [CI](.github/workflows/ci.yml) 검증을 통과한 뒤 Wrangler로 `land.decko.party`에 배포합니다. GitHub 저장소 또는 `production` 환경의 `CLOUDFLARE_ACCOUNT_ID`와 `CLOUDFLARE_API_TOKEN`이 필요합니다. 토큰은 `decko.party`가 있는 계정의 Worker 배포와 해당 존의 커스텀 도메인 변경 권한으로 제한합니다. 도메인 스모크 테스트에서는 개인 방이 아닌 새 테스트 방을 만듭니다.
 
 ## UI 참고
 

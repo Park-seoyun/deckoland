@@ -1,8 +1,6 @@
-// The 2D overlay above the Phaser canvas: crops, roof tints, name tags and particle bursts.
-import { GROW_MS } from '../../shared/content';
-import { PLOT_COUNT, type Point, villageMap } from '../../shared/village';
+// The 2D overlay above the Phaser canvas: roof tints, name tags and particle bursts.
+import { type Point, villageMap } from '../../shared/village';
 import type { Game, Profile } from '../app';
-import { plotCenter } from '../app';
 import { ROOF_COLORS, SCENE_SPOTS, SPRITES } from './atlas';
 
 export interface View {
@@ -124,6 +122,44 @@ export class PropsPainter {
     }
   }
 
+  /** Paints reusable world sprites. The caller places their foot point in the depth-sorted scene. */
+  stamp(context: CanvasRenderingContext2D, key: string, x: number, y: number): void {
+    const previous = this.c;
+    this.c = context;
+    if (key === 'seed' || key === 'ripe') {
+      if (key === 'seed') this.ell(x, y - 2, 20, 11, '#7453403b');
+      this.plant(x, y, key === 'ripe');
+    } else if (key === 'weed') {
+      this.ell(x, y + 1, 12, 4, '#546c305c');
+      const c = this.c!;
+      for (const [dx, h, color] of [
+        [-10, 9, '#779340'],
+        [-6, 14, '#587e37'],
+        [0, 19, '#85a63c'],
+        [5, 16, '#638e37'],
+        [11, 11, '#729438'],
+      ] as const) {
+        c.beginPath();
+        c.moveTo(x - 1, y);
+        c.quadraticCurveTo(x + dx * 0.94, y - h * 0.31, x + dx, y - h);
+        c.quadraticCurveTo(x + dx * 0.18, y - h * 0.85, x + 3, y);
+        c.fillStyle = color;
+        c.fill();
+      }
+    } else if (key === 'planter') this.pot(x, y);
+    else if (key === 'lamp') {
+      this.rr(x - 2, y - 31, 4, 34, 2, '#5f6545');
+      this.ell(x, y - 31, 7, 9, '#fff3ad');
+      this.ell(x, y + 1, 9, 4, '#6f7a4488');
+    } else this.accessory(x, y, key, 0.86);
+    this.c = previous;
+  }
+
+  arrivalLandscape(canvas: HTMLCanvasElement): void {
+    const terrain = this.images.terrain;
+    if (terrain) canvas.getContext('2d')!.drawImage(terrain, 330, 0, 670, 785, 0, 0, canvas.width, canvas.height);
+  }
+
   /** Draws a Decko portrait on the wardrobe canvas. */
   portrait(canvas: HTMLCanvasElement, kind: string, hat: string): void {
     const sprite = SPRITES[kind];
@@ -145,27 +181,10 @@ export class PropsPainter {
   paint(game: Game, view: View): void {
     const c = this.c;
     if (!c) return;
-    const now = game.worldNow();
     c.clearRect(0, 0, view.vw, view.vh);
     c.save();
     c.scale(view.scale, view.scale);
     c.translate(-view.cam.x, -view.cam.y);
-
-    for (let i = 0; i < PLOT_COUNT; i++) {
-      if (!game.state.plots[i]) continue;
-      const f = plotCenter(i);
-      const ready = now - game.state.plots[i]! >= GROW_MS;
-      if (!ready) this.ell(f.x, f.y + 3, 20, 11, '#7453403b');
-      this.plant(f.x, f.y + 5, ready);
-    }
-    if (game.near() === 'farm' && !game.state.start) {
-      const f = plotCenter(game.currentPlot());
-      c.strokeStyle = '#fff5c6b0';
-      c.lineWidth = 2.5;
-      c.beginPath();
-      c.roundRect(f.x - 34, f.y - 25, 68, 50, 8);
-      c.stroke();
-    }
 
     for (const home of villageMap.homes) {
       const i = home.slot;
@@ -182,12 +201,6 @@ export class PropsPainter {
         c.globalAlpha = 0.14;
         this.poly(home.roof.slice(0, Math.ceil(home.roof.length / 2) + 1), '#fff5db');
         c.restore();
-      }
-      if (viewOf?.decor === 'planter' || viewOf?.potted) this.pot(home.decor.x, home.decor.y);
-      if (viewOf?.decor === 'lamp') {
-        this.rr(home.decor.x - 2, home.decor.y - 31, 4, 34, 2, '#5f6545');
-        this.ell(home.decor.x, home.decor.y - 31, 7, 9, '#fff3ad');
-        this.ell(home.decor.x, home.decor.y + 1, 9, 4, '#6f7a4488');
       }
       const ownerName = peer?.name ?? publicHome?.name ?? '덱코';
       if (!mine && (peer?.busy || publicHome?.busy)) this.tag(`◉  ${ownerName} · 일하는 중`, home.tag.x, home.tag.y);
@@ -223,14 +236,11 @@ export class PropsPainter {
     }
 
     if (game.p.x < 230 && game.p.x > -290 && !game.state.start) this.tag('← 과수원길', -35, 462);
-    if (!game.state.start && game.state.accessory !== 'none')
-      this.accessory(game.p.x, game.p.y - 48, game.state.accessory, 0.86);
     if (game.friendChat && !game.owner && distance(game.p, SCENE_SPOTS.benchNpc) < 260)
       this.tag('잠깐 쉴래?', 1459, 581);
 
     for (const m of game.peers.values()) {
       if (m.busy || !Number.isFinite(m.drawX) || distance(game.p, { x: m.drawX!, y: m.drawY! }) >= 310) continue;
-      if (m.accessory && m.accessory !== 'none') this.accessory(m.drawX!, m.drawY! - 47, m.accessory, 0.86);
       this.tag(m.name, m.drawX!, m.drawY! - 62);
       if (m.spoke && m.spoke.until > game.t) this.tag(m.spoke.text.slice(0, 24), m.drawX!, m.drawY! - 88);
     }

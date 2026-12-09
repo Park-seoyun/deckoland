@@ -12,8 +12,10 @@ import {
   POT_PRICE,
   STARTING_COINS,
 } from '../shared/content';
+import { actionSpot, emptyGround, type GroundState, tendGround } from '../shared/gardening';
 import type { ActionResult, HomeView, Presence, SelfState, WorldState } from '../shared/protocol';
 import { ACTION_PLACES, HOME_SPOTS, PLOT_COUNT, POT_SPOTS, type Point } from '../shared/village';
+import { arrival } from '../shared/walkable';
 
 export interface Receipt {
   id: string;
@@ -33,6 +35,7 @@ export interface Profile {
   bought: boolean;
   potted: boolean;
   harvest: number;
+  fruit: number;
   focusStarted: number;
   busyUntil: number;
   paid: number;
@@ -42,6 +45,7 @@ export interface Profile {
 export interface Space {
   rev: number;
   plots: number[];
+  ground: GroundState;
   profiles: Profile[];
   messages: { type: 'chat'; id: string; name: string; text: string }[];
 }
@@ -63,6 +67,7 @@ export interface ActionInput {
   id: string;
   action: string;
   index?: unknown;
+  op?: unknown;
   kind?: unknown;
   accessory?: unknown;
   roof?: unknown;
@@ -82,6 +87,7 @@ export function createProfile(hash: string, slot: number, name: string): Profile
     bought: false,
     potted: false,
     harvest: 0,
+    fruit: 0,
     focusStarted: 0,
     busyUntil: 0,
     paid: 0,
@@ -90,7 +96,7 @@ export function createProfile(hash: string, slot: number, name: string): Profile
 }
 
 export function emptySpace(): Space {
-  return { rev: 0, plots: Array<number>(PLOT_COUNT).fill(0), profiles: [], messages: [] };
+  return { rev: 0, plots: Array<number>(PLOT_COUNT).fill(0), ground: emptyGround(), profiles: [], messages: [] };
 }
 
 export function cleanText(raw: unknown, max: number): string | null {
@@ -126,6 +132,7 @@ export function selfState(profile: Profile, now: number): SelfState {
     bought: profile.bought,
     potted: profile.potted,
     harvest: profile.harvest,
+    fruit: profile.fruit,
     busyUntil: busy ? profile.busyUntil : 0,
     focusStarted: busy ? profile.focusStarted : 0,
     kind: profile.kind,
@@ -145,7 +152,7 @@ export function worldState(space: Space, now: number): WorldState {
     busy: isBusy(p, now),
     busyUntil: isBusy(p, now) ? p.busyUntil : 0,
   }));
-  return { rev: space.rev, plots: [...space.plots], homes, serverNow: now };
+  return { rev: space.rev, plots: [...space.plots], ground: space.ground, homes, serverNow: now };
 }
 
 export function presence(user: User, now: number): Presence {
@@ -190,7 +197,7 @@ export function closeFocus(profile: Profile, now: number, force = false): boolea
 
 /** Puts the player back at their own front door. */
 export function setDoor(user: User): void {
-  const spot = HOME_SPOTS[user.profile.slot] ?? HOME_SPOTS[0]!;
+  const spot = arrival(HOME_SPOTS[user.profile.slot] ?? HOME_SPOTS[0]!);
   user.player.x = spot.x;
   user.player.y = spot.y;
 }
@@ -202,7 +209,13 @@ function inRange(user: User, spot: Point, radius: number): boolean {
   );
 }
 
-export function applyAction(user: User, space: Space, m: ActionInput, now: number): ActionOutcome {
+export function applyAction(
+  user: User,
+  space: Space,
+  m: ActionInput,
+  now: number,
+  occupants: Point[] = [],
+): ActionOutcome {
   const { profile } = user;
   const expired = profile.busyUntil > 0 && now >= profile.busyUntil;
   closeFocus(profile, now);
@@ -226,6 +239,25 @@ export function applyAction(user: User, space: Space, m: ActionInput, now: numbe
     message = '집중을 끝낸 뒤 할 수 있어.';
   } else {
     switch (m.action) {
+      case 'tend': {
+        if ((m.op === 'plant-tree' || m.op === 'place-bench') && typeof m.index === 'number') {
+          const at = actionSpot(m.index);
+          if (at && occupants.some((p) => Math.hypot(p.x - at.x, p.y - at.y) < 29)) {
+            message = '다른 덱코가 비켜나면 놓을 수 있어.';
+            break;
+          }
+        }
+        const { x, y } = user.player;
+        const text = x == null || y == null ? null : tendGround(space.ground, { x, y }, m.op, m.index, now);
+        if (!text) {
+          message = '그 자리는 가꿀 수 없거나, 이미 달라졌어.';
+          break;
+        }
+        if (m.op === 'fruit') profile.fruit++;
+        if (m.op === 'reap') profile.harvest++;
+        mark(text, true);
+        break;
+      }
       case 'plant':
       case 'harvest': {
         const i = m.index;
