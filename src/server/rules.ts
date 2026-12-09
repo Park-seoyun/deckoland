@@ -1,0 +1,347 @@
+// Authoritative village rules. Pure functions over the space and profile
+// objects loaded from the Durable Object's SQLite storage.
+import {
+  ACCESSORIES,
+  type Accessory,
+  COIN_EVERY_MS,
+  COINS_PER_TICK,
+  DECKO_KINDS,
+  type DeckoKind,
+  FOCUS_MS,
+  GROW_MS,
+  POT_PRICE,
+  STARTING_COINS,
+} from '../shared/content';
+import type { ActionResult, HomeView, Presence, SelfState, WorldState } from '../shared/protocol';
+import { ACTION_PLACES, HOME_SPOTS, PLOT_COUNT, POT_SPOTS, type Point } from '../shared/village';
+
+export interface Receipt {
+  id: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface Profile {
+  hash: string;
+  slot: number;
+  name: string;
+  kind: string;
+  accessory: string;
+  roof: string;
+  decor: string;
+  coins: number;
+  bought: boolean;
+  potted: boolean;
+  harvest: number;
+  focusStarted: number;
+  busyUntil: number;
+  paid: number;
+  receipts: Receipt[];
+}
+
+export interface Space {
+  rev: number;
+  plots: number[];
+  profiles: Profile[];
+  messages: { type: 'chat'; id: string; name: string; text: string }[];
+}
+
+/** A connected, joined player: their live socket state plus the persisted profile. */
+export interface User {
+  profile: Profile;
+  player: { id: string; x?: number; y?: number };
+}
+
+export interface ActionOutcome {
+  result: ActionResult;
+  refreshPresence: boolean;
+  publicChanged: boolean;
+  effect: boolean;
+}
+
+export interface ActionInput {
+  id: string;
+  action: string;
+  index?: unknown;
+  kind?: unknown;
+  accessory?: unknown;
+  roof?: unknown;
+  decor?: unknown;
+}
+
+export function createProfile(hash: string, slot: number, name: string): Profile {
+  return {
+    hash,
+    slot,
+    name,
+    kind: 'red',
+    accessory: 'none',
+    roof: 'original',
+    decor: 'none',
+    coins: STARTING_COINS,
+    bought: false,
+    potted: false,
+    harvest: 0,
+    focusStarted: 0,
+    busyUntil: 0,
+    paid: 0,
+    receipts: [],
+  };
+}
+
+export function emptySpace(): Space {
+  return { rev: 0, plots: Array<number>(PLOT_COUNT).fill(0), profiles: [], messages: [] };
+}
+
+export function cleanText(raw: unknown, max: number): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw
+    .normalize('NFC')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control and bidi characters are stripped by design
+    .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ')
+    .trim();
+  if (!s || [...s].length > max) return null;
+  return s;
+}
+
+export function validPosition(v: unknown, min: number, max: number): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+}
+
+export function homeOption(v: unknown, fallback: string, allowColor = false): string {
+  if (typeof v !== 'string') return fallback;
+  const type = v.trim().toLowerCase();
+  const ok = /^[a-z0-9_-]{1,20}$/.test(type) || (allowColor && /^#[a-f0-9]{6}$/.test(type));
+  return ok ? type : fallback;
+}
+
+export function isBusy(profile: Profile, now: number): boolean {
+  return profile.busyUntil > now;
+}
+
+export function selfState(profile: Profile, now: number): SelfState {
+  const busy = isBusy(profile, now);
+  return {
+    coins: profile.coins,
+    bought: profile.bought,
+    potted: profile.potted,
+    harvest: profile.harvest,
+    busyUntil: busy ? profile.busyUntil : 0,
+    focusStarted: busy ? profile.focusStarted : 0,
+    kind: profile.kind,
+    accessory: profile.accessory,
+    roof: profile.roof,
+    decor: profile.decor,
+  };
+}
+
+export function worldState(space: Space, now: number): WorldState {
+  const homes: HomeView[] = space.profiles.map((p) => ({
+    slot: p.slot,
+    name: p.name,
+    roof: p.roof,
+    decor: p.decor,
+    potted: p.potted,
+    busy: isBusy(p, now),
+    busyUntil: isBusy(p, now) ? p.busyUntil : 0,
+  }));
+  return { rev: space.rev, plots: [...space.plots], homes, serverNow: now };
+}
+
+export function presence(user: User, now: number): Presence {
+  const { player, profile } = user;
+  const busy = isBusy(profile, now);
+  const base: Presence = {
+    id: player.id,
+    name: profile.name,
+    slot: profile.slot,
+    kind: profile.kind,
+    busy,
+    accessory: profile.accessory,
+    roof: profile.roof,
+    decor: profile.decor,
+  };
+  // While focusing, the interior position never leaves the server.
+  if (!busy && player.x != null && player.y != null) {
+    base.x = player.x;
+    base.y = player.y;
+  }
+  return base;
+}
+
+/** Settles coins earned so far. Returns true when coins changed or the session fully ended. */
+export function closeFocus(profile: Profile, now: number, force = false): boolean {
+  if (!profile.busyUntil) return false;
+  const before = profile.coins;
+  const earned =
+    Math.floor(Math.max(0, Math.min(now, profile.busyUntil) - profile.focusStarted) / COIN_EVERY_MS) * COINS_PER_TICK;
+  if (earned > profile.paid) {
+    profile.coins += earned - profile.paid;
+    profile.paid = earned;
+  }
+  if (force || now >= profile.busyUntil) {
+    profile.busyUntil = 0;
+    profile.focusStarted = 0;
+    profile.paid = 0;
+    return true;
+  }
+  return before !== profile.coins;
+}
+
+/** Puts the player back at their own front door. */
+export function setDoor(user: User): void {
+  const spot = HOME_SPOTS[user.profile.slot] ?? HOME_SPOTS[0]!;
+  user.player.x = spot.x;
+  user.player.y = spot.y;
+}
+
+function inRange(user: User, spot: Point, radius: number): boolean {
+  const { x, y } = user.player;
+  return (
+    x != null && y != null && Number.isFinite(x) && Number.isFinite(y) && Math.hypot(x - spot.x, y - spot.y) <= radius
+  );
+}
+
+export function applyAction(user: User, space: Space, m: ActionInput, now: number): ActionOutcome {
+  const { profile } = user;
+  const expired = profile.busyUntil > 0 && now >= profile.busyUntil;
+  closeFocus(profile, now);
+  if (expired) setDoor(user);
+
+  const busy = isBusy(profile, now);
+  let ok = false;
+  let message = '할 수 없는 행동이야.';
+  let publicChanged = expired;
+  let refreshPresence = expired;
+  let effect = false;
+  const mark = (text: string, show = false, update = false, fx = false) => {
+    ok = true;
+    message = text;
+    publicChanged ||= show;
+    refreshPresence ||= update;
+    effect = fx;
+  };
+
+  if (busy && m.action !== 'focus-stop') {
+    message = '집중을 끝낸 뒤 할 수 있어.';
+  } else {
+    switch (m.action) {
+      case 'plant':
+      case 'harvest': {
+        const i = m.index;
+        if (typeof i !== 'number' || !Number.isInteger(i) || i < 0 || i >= PLOT_COUNT) {
+          message = '이 텃밭 칸은 사용할 수 없어.';
+          break;
+        }
+        if (!inRange(user, ACTION_PLACES.farm, 185)) {
+          message = '텃밭에 가까이 가야 해.';
+          break;
+        }
+        const stamp = space.plots[i];
+        if (m.action === 'plant') {
+          if (stamp) {
+            message = '이미 씨앗이 심겨 있어.';
+            break;
+          }
+          space.plots[i] = now;
+          mark('공동 텃밭에 씨앗을 심었어.', true, false, true);
+        } else {
+          if (!stamp || now - stamp < GROW_MS) {
+            message = '아직 수확할 수 없어.';
+            break;
+          }
+          space.plots[i] = 0;
+          profile.harvest++;
+          mark('공동 텃밭에서 수확했어!', true, false, true);
+        }
+        break;
+      }
+      case 'focus-start': {
+        const home = HOME_SPOTS[profile.slot] ?? HOME_SPOTS[0]!;
+        if (!inRange(user, home, 95)) {
+          message = '내 집 앞에서 시작할 수 있어.';
+          break;
+        }
+        profile.focusStarted = now;
+        profile.busyUntil = now + FOCUS_MS;
+        profile.paid = 0;
+        delete user.player.x;
+        delete user.player.y;
+        mark('집에서 집중을 시작했어.', true, true);
+        break;
+      }
+      case 'focus-stop':
+        if (!busy && !expired) {
+          message = '지금은 집중 중이 아니야.';
+          break;
+        }
+        closeFocus(profile, now, true);
+        setDoor(user);
+        mark('집중을 마쳤어.', true, true);
+        break;
+      case 'buy-pot': {
+        if (!inRange(user, ACTION_PLACES.shop, 95)) {
+          message = '상점에서 살 수 있어.';
+          break;
+        }
+        if (profile.bought || profile.potted) {
+          message = '이미 화분을 갖고 있어.';
+          break;
+        }
+        if (profile.coins < POT_PRICE) {
+          message = `화분을 사려면 ${POT_PRICE}코인이 필요해.`;
+          break;
+        }
+        profile.coins -= POT_PRICE;
+        profile.bought = true;
+        mark('화분을 샀어. 집 앞에 놓을 수 있어.');
+        break;
+      }
+      case 'place-pot': {
+        const spot = POT_SPOTS[profile.slot] ?? POT_SPOTS[0]!;
+        if (!inRange(user, spot, 95)) {
+          message = '내 집 화분 자리로 가야 해.';
+          break;
+        }
+        if (!profile.bought || profile.potted) {
+          message = '놓을 화분이 없어.';
+          break;
+        }
+        profile.bought = false;
+        profile.potted = true;
+        mark('내 집 앞에 화분을 놓았어.', true);
+        break;
+      }
+      case 'style': {
+        const before = [profile.kind, profile.accessory, profile.roof, profile.decor];
+        if (typeof m.kind === 'string' && (DECKO_KINDS as readonly string[]).includes(m.kind))
+          profile.kind = m.kind as DeckoKind;
+        if (typeof m.accessory === 'string' && (ACCESSORIES as readonly string[]).includes(m.accessory)) {
+          profile.accessory = m.accessory as Accessory;
+        }
+        profile.roof = homeOption(m.roof, profile.roof, true);
+        profile.decor = homeOption(m.decor, profile.decor);
+        const after = [profile.kind, profile.accessory, profile.roof, profile.decor];
+        const changed = after.some((v, i) => v !== before[i]);
+        mark('꾸미기를 저장했어.', changed, changed);
+        break;
+      }
+      case 'wave':
+        if (user.player.x == null || !Number.isFinite(user.player.x)) break;
+        mark('손을 흔들었어.', false, false, true);
+        break;
+      case 'fountain':
+        if (!inRange(user, ACTION_PLACES.fountain, 125)) {
+          message = '분수 가까이 가야 해.';
+          break;
+        }
+        mark('분수에서 물이 튀었어.', false, false, true);
+        break;
+    }
+  }
+
+  const result: Receipt = { id: m.id, ok, message };
+  profile.receipts = [...profile.receipts.slice(-63), result];
+  if (publicChanged) space.rev++;
+  return { result, refreshPresence, publicChanged, effect };
+}

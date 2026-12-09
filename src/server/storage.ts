@@ -1,0 +1,94 @@
+// SQLite-backed persistence for one village Durable Object.
+// The whole village (plots, profiles, chat history) is one JSON row; migrations
+// are versioned so later schema changes can split account data from village data.
+import { z } from 'zod';
+import { PLOT_COUNT } from '../shared/village';
+import { emptySpace, type Space } from './rules';
+
+interface Migration {
+  tag: string;
+  statements: string[];
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    tag: '0001_village_world',
+    statements: [
+      'CREATE TABLE IF NOT EXISTS village_world (key INTEGER PRIMARY KEY CHECK (key=1), payload TEXT NOT NULL)',
+    ],
+  },
+];
+
+export function migrate(sql: SqlStorage): void {
+  sql.exec('CREATE TABLE IF NOT EXISTS schema_migrations (tag TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)');
+  const applied = new Set(
+    sql
+      .exec<{ tag: string }>('SELECT tag FROM schema_migrations')
+      .toArray()
+      .map((row) => row.tag),
+  );
+  for (const migration of MIGRATIONS) {
+    if (applied.has(migration.tag)) continue;
+    for (const statement of migration.statements) sql.exec(statement);
+    sql.exec('INSERT INTO schema_migrations (tag, applied_at) VALUES (?, ?)', migration.tag, Date.now());
+  }
+}
+
+const receiptSchema = z.object({ id: z.string(), ok: z.boolean(), message: z.string() });
+
+const profileSchema = z.object({
+  hash: z.string(),
+  slot: z.number(),
+  name: z.string(),
+  kind: z.string(),
+  accessory: z.string(),
+  roof: z.string(),
+  decor: z.string(),
+  coins: z.number(),
+  bought: z.boolean(),
+  potted: z.boolean(),
+  harvest: z.number(),
+  focusStarted: z.number(),
+  busyUntil: z.number(),
+  paid: z.number(),
+  receipts: z.array(receiptSchema),
+});
+
+const spaceSchema = z.object({
+  rev: z.number(),
+  plots: z.array(z.number()),
+  profiles: z.array(profileSchema),
+  messages: z.array(z.object({ type: z.literal('chat'), id: z.string(), name: z.string(), text: z.string() })),
+});
+
+/** Keeps a stored space usable after the map changes its plot count. */
+function normalizePlots(plots: number[]): number[] {
+  return Array.from({ length: PLOT_COUNT }, (_, i) => plots[i] ?? 0);
+}
+
+export class VillageStore {
+  private readonly sql: SqlStorage;
+
+  constructor(sql: SqlStorage) {
+    this.sql = sql;
+    migrate(sql);
+  }
+
+  read(): Space {
+    const row = this.sql.exec<{ payload: string }>('SELECT payload FROM village_world WHERE key=1').toArray()[0];
+    if (!row) return emptySpace();
+    const parsed = spaceSchema.safeParse(JSON.parse(row.payload));
+    if (!parsed.success) {
+      console.error('village_world payload failed validation; starting from an empty space', parsed.error.message);
+      return emptySpace();
+    }
+    return { ...parsed.data, plots: normalizePlots(parsed.data.plots) };
+  }
+
+  write(space: Space): void {
+    this.sql.exec(
+      'INSERT INTO village_world (key, payload) VALUES (1, ?) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload',
+      JSON.stringify(space),
+    );
+  }
+}

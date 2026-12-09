@@ -1,0 +1,201 @@
+// Keyboard, touch joystick and gamepad. Only the HUD and scene read these; the game never binds input itself.
+import type { Game } from '../app';
+import { buttonEl, el } from './dom';
+
+export interface InputActions {
+  act(): void;
+  openPanel(name: 'style'): void;
+  closePanel(): void;
+  toggleChat(): void;
+}
+
+const MOVE_KEYS = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's'];
+
+export class Input {
+  keys = new Set<string>();
+  /** Normalized touch-stick vector, or null when released. */
+  movePad: { x: number; y: number } | null = null;
+  /** Normalized left-stick / d-pad vector, or null when idle. */
+  gamePad: { x: number; y: number } | null = null;
+  gamePadPrev: boolean[] = [];
+  private padPointer: number | null = null;
+  private readonly pad = el('joystick');
+  private readonly nub = el('joystickNub');
+
+  constructor(
+    private readonly game: Game,
+    private readonly actions: InputActions,
+  ) {
+    this.bindKeyboard();
+    this.bindJoystick();
+    this.bindPointerGuards();
+  }
+
+  /** True while a standard-mapped gamepad is connected. */
+  get padConnected(): boolean {
+    return this.gamePadPrev.length > 0;
+  }
+
+  clear(): void {
+    this.keys.clear();
+    this.movePad = null;
+  }
+
+  private bindKeyboard(): void {
+    const game = this.game;
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (game.modal) this.actions.closePanel();
+        else if (game.friendChat) this.actions.toggleChat();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        game.modal ||
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '') ||
+        e.isComposing ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey
+      )
+        return;
+      const k = e.key.toLowerCase();
+      if (MOVE_KEYS.includes(k)) {
+        e.preventDefault();
+        this.keys.add(k);
+        game.route = [];
+        game.target = null;
+      } else if (k === 'e' && !e.repeat) {
+        e.preventDefault();
+        this.actions.act();
+      }
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => this.keys.clear());
+  }
+
+  private bindJoystick(): void {
+    const game = this.game;
+    const pad = this.pad;
+    const move = (e: PointerEvent) => {
+      if (this.padPointer !== e.pointerId) return;
+      const r = pad.getBoundingClientRect();
+      const x = e.clientX - r.left - r.width / 2;
+      const y = e.clientY - r.top - r.height / 2;
+      const len = Math.max(1, Math.hypot(x, y));
+      const d = Math.min(24, len);
+      this.movePad =
+        len < 4 ? { x: 0, y: 0 } : { x: (x / len) * Math.min(1, len / 27), y: (y / len) * Math.min(1, len / 27) };
+      this.nub.style.transform = `translate(${(x / len) * d}px,${(y / len) * d}px)`;
+    };
+    const release = (e: PointerEvent) => {
+      if (e.pointerId !== this.padPointer) return;
+      this.padPointer = null;
+      this.movePad = null;
+      this.nub.style.transform = '';
+    };
+    pad.onpointerdown = (e) => {
+      if (game.state.start || game.modal || e.button !== 0) return;
+      this.padPointer = e.pointerId;
+      pad.setPointerCapture(e.pointerId);
+      game.route = [];
+      game.target = null;
+      move(e);
+      e.preventDefault();
+    };
+    pad.onpointermove = move;
+    pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = release;
+  }
+
+  /** The stage ignores right-click, middle-click, wheel zoom and drags outside text fields and scrollable panels. */
+  private bindPointerGuards(): void {
+    const stage = el('stage');
+    const text = (e: Event) => (e.target as Element | null)?.closest('input, textarea, [contenteditable=true]');
+    stage.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.button > 0 && !text(e)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      },
+      { capture: true },
+    );
+    stage.addEventListener('auxclick', (e) => {
+      if (!text(e)) e.preventDefault();
+    });
+    stage.addEventListener('contextmenu', (e) => {
+      if (!text(e)) e.preventDefault();
+    });
+    stage.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey || e.metaKey || (e.target as Element).closest('#log,.panel,select,input,textarea')) return;
+        e.preventDefault();
+      },
+      { passive: false },
+    );
+    stage.addEventListener('dragstart', (e) => {
+      if (!(e.target as Element).closest('input, textarea')) e.preventDefault();
+    });
+  }
+
+  /** Reads the gamepad once per frame: B closes, A acts, X waves, Y opens the wardrobe, stick/d-pad move. */
+  poll(): void {
+    const game = this.game;
+    let gp: Gamepad | undefined;
+    try {
+      gp = [...(navigator.getGamepads?.() ?? [])].find((p): p is Gamepad => !!p?.connected && p.mapping === 'standard');
+    } catch {
+      gp = undefined;
+    }
+    if (!gp) {
+      this.gamePad = null;
+      this.gamePadPrev = [];
+      return;
+    }
+    const buttons = gp.buttons.map((b) => b.pressed);
+    const pressed = (i: number) => !!buttons[i] && !this.gamePadPrev[i];
+    if (pressed(1)) {
+      if (game.modal) this.actions.closePanel();
+      else if (game.friendChat) this.actions.toggleChat();
+      else if (game.route.length) {
+        game.route = [];
+        game.target = null;
+      } else if (game.state.start) this.actions.act();
+    }
+    const active = document.activeElement;
+    if (game.modal) {
+      if (pressed(0) && active instanceof HTMLButtonElement) active.click();
+      if (pressed(12) || pressed(13)) {
+        const controls = [
+          ...el('drawer').querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>(
+            'button,select,input',
+          ),
+        ].filter((n) => n.getClientRects().length && !n.disabled);
+        if (controls.length) {
+          const i = controls.indexOf(active as HTMLButtonElement);
+          controls[(i + (pressed(13) ? 1 : -1) + controls.length) % controls.length]!.focus();
+        }
+      }
+      this.gamePad = null;
+    } else if (!['INPUT', 'TEXTAREA'].includes(active?.tagName ?? '')) {
+      if (pressed(0)) this.actions.act();
+      if (pressed(2) && !buttonEl('wave').hidden) buttonEl('wave').click();
+      if (pressed(3) && !game.state.start) this.actions.openPanel('style');
+      const x = (buttons[15] ? 1 : 0) - (buttons[14] ? 1 : 0) + (gp.axes[0] ?? 0);
+      const y = (buttons[13] ? 1 : 0) - (buttons[12] ? 1 : 0) + (gp.axes[1] ?? 0);
+      const len = Math.hypot(x, y);
+      const dead = 0.23;
+      if (!game.state.start && len > dead) {
+        const v = Math.min(1, (len - dead) / (1 - dead));
+        this.gamePad = { x: (x / len) * v, y: (y / len) * v };
+        if (game.route.length) {
+          game.route = [];
+          game.target = null;
+        }
+      } else this.gamePad = null;
+    } else this.gamePad = null;
+    this.gamePadPrev = buttons;
+  }
+}

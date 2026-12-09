@@ -1,0 +1,2069 @@
+{
+ "compressionlevel": -1,
+ "height": 941,
+ "infinite": false,
+ "layers": [
+  {
+   "id": 4,
+   "type": "imagelayer",
+   "name": "terrain",
+   "image": "../src/client/assets/river-village.webp",
+   "x": 0,
+   "y": 0,
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": 5,
+   "type": "imagelayer",
+   "name": "west",
+   "image": "../src/client/assets/orchard-west.webp",
+   "x": -1254,
+   "y": 0,
+   "visible": true,
+   "opacity": 1,
+   "properties": [
+    {
+     "name": "fade",
+     "type": "int",
+     "value": 64
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "type": "objectgroup",
+   "name": "meta",
+   "visible": true,
+   "opacity": 1,
+   "draworder": "topdown",
+   "objects": [
+    {
+     "id": 3,
+     "name": "world-bounds",
+     "type": "rect",
+     "x": -1254,
+     "y": 0,
+     "width": 2926,
+     "height": 941,
+     "properties": [
+      {
+       "name": "kind",
+       "type": "string",
+       "value": "bounds"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "type": "objectgroup",
+   "name": "water",
+   "visible": true,
+   "opacity": 1,
+   "draworder": "topdown",
+   "objects": [
+    {
+     "id": 1,
+     "name": "river",
+     "type": "polygon",
+     "x": 931,
+     "y": 0,
+     "polygon": [
+      [
+       -25,
+       100
+      ],
+      [
+       -111,
+       165
+      ],
+      [
+       -69,
+       216
+      ],
+      [
+       -37,
+       276
+      ],
+      [
+       -81,
+       336
+      ],
+      [
+       -133,
+       404
+      ],
+      [
+       -115,
+       462
+      ],
+      [
+       -119,
+       502
+      ],
+      [
+       -121,
+       542
+      ],
+      [
+       -89,
+       575
+      ],
+      [
+       -115,
+       627
+      ],
+      [
+       -160,
+       686
+      ],
+      [
+       -169,
+       740
+      ],
+      [
+       -137,
+       789
+      ],
+      [
+       -97,
+       840
+      ],
+      [
+       -107,
+       891
+      ],
+      [
+       -146,
+       941
+      ],
+      [
+       46,
+       941
+      ],
+      [
+       74,
+       891
+      ],
+      [
+       78,
+       840
+      ],
+      [
+       40,
+       789
+      ],
+      [
+       60,
+       740
+      ],
+      [
+       61,
+       686
+      ],
+      [
+       54,
+       627
+      ],
+      [
+       77,
+       575
+      ],
+      [
+       117,
+       542
+      ],
+      [
+       117,
+       502
+      ],
+      [
+       50,
+       462
+      ],
+      [
+       19,
+       404
+      ],
+      [
+       94,
+       336
+      ],
+      [
+       109,
+       276
+      ],
+      [
+       55,
+       216
+      ],
+      [
+       91,
+       165
+      ],
+      [
+       149,
+       100
+      ],
+      [
+       175,
+       0
+      ]
+     ],
+     "properties": [
+      {
+       "name": "kind",
+       "type": "string",
+       "value": "water"
+      }
+     ]
+    },
+    {
+     "id": 2,
+     "name": "bridge",
+     "type": "rect",
+     "x": 804,
+     "y": 493,
+     "width": 247,
+     "height": 41,
+     "properties": [
+      {
+       "name": "kind",
+       "type": "string",
+       "value": "bridge"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 41,
+   "type": "objectgroup",
+   "name": "collision",
+   "visible": true,
+   "opacity": 1,
+   "draworder": "topdown",
+   "objects": [
+    {
+     "id": 8,
+     "name": "block-0",
+     "type": "rect",
+     "x": 313,
+     "y": 312,
+     "width": 173,
+     "height": 104,
+     "properties": []
+    },
+    {
+     "id": 9,
+     "name": "block-1",
+     "type": "rect",
+     "x": -1070,
+     "y": 304,
+     "width": 168,
+     "height": 94,
+     "properties": []
+    },
+    {
+     "id": 10,
+     "name": "block-2",
+     "type": "rect",
+     "x": -689,
+     "y": 699,
+     "width": 90,
+     "height": 33,
+     "properties": []
+    },
+    {
+     "id": 11,
+     "name": "block-3",
+     "type": "rect",
+     "x": 1256,
+     "y": 76,
+     "width": 94,
+     "height": 61,
+     "properties": []
+    },
+    {
+     "id": 12,
+     "name": "block-4",
+     "type": "rect",
+     "x": 1281,
+     "y": 263,
+     "width": 192,
+     "height": 100,
+     "properties": []
+    },
+    {
+     "id": 13,
+     "name": "block-5",
+     "type": "rect",
+     "x": 1452,
+     "y": 834,
+     "width": 148,
+     "height": 76,
+     "properties": []
+    },
+    {
+     "id": 14,
+     "name": "block-6",
+     "type": "rect",
+     "x": 339,
+     "y": 635,
+     "width": 18,
+     "height": 157,
+     "properties": []
+    },
+    {
+     "id": 15,
+     "name": "block-7",
+     "type": "rect",
+     "x": 621,
+     "y": 636,
+     "width": 19,
+     "height": 159,
+     "properties": []
+    },
+    {
+     "id": 16,
+     "name": "block-8",
+     "type": "rect",
+     "x": 343,
+     "y": 774,
+     "width": 288,
+     "height": 30,
+     "properties": []
+    },
+    {
+     "id": 17,
+     "name": "block-9",
+     "type": "rect",
+     "x": 349,
+     "y": 618,
+     "width": 97,
+     "height": 25,
+     "properties": []
+    },
+    {
+     "id": 18,
+     "name": "block-10",
+     "type": "rect",
+     "x": 502,
+     "y": 618,
+     "width": 129,
+     "height": 25,
+     "properties": []
+    },
+    {
+     "id": 19,
+     "name": "block-11",
+     "type": "rect",
+     "x": 1400,
+     "y": 534,
+     "width": 81,
+     "height": 28,
+     "properties": []
+    },
+    {
+     "id": 20,
+     "name": "root-0",
+     "type": "ellipse",
+     "x": -1179,
+     "y": 41,
+     "width": 94,
+     "height": 94,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 21,
+     "name": "root-1",
+     "type": "ellipse",
+     "x": -1030,
+     "y": 123,
+     "width": 50,
+     "height": 50,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 22,
+     "name": "root-2",
+     "type": "ellipse",
+     "x": -563,
+     "y": 116,
+     "width": 58,
+     "height": 58,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 23,
+     "name": "root-3",
+     "type": "ellipse",
+     "x": -336,
+     "y": 147,
+     "width": 54,
+     "height": 54,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 24,
+     "name": "root-4",
+     "type": "ellipse",
+     "x": -324,
+     "y": 381,
+     "width": 52,
+     "height": 52,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 25,
+     "name": "root-5",
+     "type": "ellipse",
+     "x": -747,
+     "y": 668,
+     "width": 50,
+     "height": 50,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 26,
+     "name": "root-6",
+     "type": "ellipse",
+     "x": -1125,
+     "y": 700,
+     "width": 54,
+     "height": 54,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 27,
+     "name": "root-7",
+     "type": "ellipse",
+     "x": -1191,
+     "y": 490,
+     "width": 58,
+     "height": 58,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 28,
+     "name": "root-8",
+     "type": "ellipse",
+     "x": 1,
+     "y": 90,
+     "width": 58,
+     "height": 58,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 29,
+     "name": "root-9",
+     "type": "ellipse",
+     "x": 166,
+     "y": 30,
+     "width": 60,
+     "height": 60,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 30,
+     "name": "root-10",
+     "type": "ellipse",
+     "x": 222,
+     "y": 198,
+     "width": 62,
+     "height": 62,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 31,
+     "name": "root-11",
+     "type": "ellipse",
+     "x": 105,
+     "y": 301,
+     "width": 54,
+     "height": 54,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 32,
+     "name": "root-12",
+     "type": "ellipse",
+     "x": 367,
+     "y": 63,
+     "width": 48,
+     "height": 48,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 33,
+     "name": "root-13",
+     "type": "ellipse",
+     "x": 474,
+     "y": 69,
+     "width": 48,
+     "height": 48,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 34,
+     "name": "root-14",
+     "type": "ellipse",
+     "x": 599,
+     "y": 67,
+     "width": 52,
+     "height": 52,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 35,
+     "name": "root-15",
+     "type": "ellipse",
+     "x": 1043,
+     "y": 187,
+     "width": 48,
+     "height": 48,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 36,
+     "name": "root-16",
+     "type": "ellipse",
+     "x": 1523,
+     "y": 272,
+     "width": 52,
+     "height": 52,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 37,
+     "name": "root-17",
+     "type": "ellipse",
+     "x": 1617,
+     "y": 149,
+     "width": 46,
+     "height": 46,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 38,
+     "name": "root-18",
+     "type": "ellipse",
+     "x": 1269,
+     "y": 554,
+     "width": 122,
+     "height": 122,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 39,
+     "name": "root-19",
+     "type": "ellipse",
+     "x": 26,
+     "y": 842,
+     "width": 66,
+     "height": 66,
+     "ellipse": true,
+     "properties": []
+    },
+    {
+     "id": 40,
+     "name": "root-20",
+     "type": "ellipse",
+     "x": 1625,
+     "y": 440,
+     "width": 50,
+     "height": 50,
+     "ellipse": true,
+     "properties": []
+    }
+   ]
+  },
+  {
+   "id": 48,
+   "type": "objectgroup",
+   "name": "depth",
+   "visible": true,
+   "opacity": 1,
+   "draworder": "topdown",
+   "objects": [
+    {
+     "id": 42,
+     "name": "front-0",
+     "type": "polygon",
+     "x": 298,
+     "y": 283,
+     "polygon": [
+      [
+       49,
+       -65
+      ],
+      [
+       105,
+       -86
+      ],
+      [
+       158,
+       -66
+      ],
+      [
+       205,
+       -13
+      ],
+      [
+       213,
+       19
+      ],
+      [
+       187,
+       43
+      ],
+      [
+       188,
+       113
+      ],
+      [
+       173,
+       132
+      ],
+      [
+       46,
+       137
+      ],
+      [
+       14,
+       110
+      ],
+      [
+       12,
+       27
+      ]
+     ],
+     "properties": [
+      {
+       "name": "depth",
+       "type": "int",
+       "value": 420
+      }
+     ]
+    },
+    {
+     "id": 43,
+     "name": "front-1",
+     "type": "polygon",
+     "x": 160,
+     "y": 168,
+     "polygon": [
+      [
+       7,
+       -40
+      ],
+      [
+       51,
+       -81
+      ],
+      [
+       116,
+       -91
+      ],
+      [
+       161,
+       -64
+      ],
+      [
+       178,
+       -23
+      ],
+      [
+       165,
+       9
+      ],
+      [
+       125,
+       20
+      ],
+      [
+       106,
+       63
+      ],
+      [
+       80,
+       76
+      ],
+      [
+       72,
+       43
+      ]
+     ],
+     "properties": [
+      {
+       "name": "depth",
+       "type": "int",
+       "value": 243
+      }
+     ]
+    },
+    {
+     "id": 44,
+     "name": "front-2",
+     "type": "polygon",
+     "x": 1268,
+     "y": 268,
+     "polygon": [
+      [
+       2,
+       -43
+      ],
+      [
+       48,
+       -83
+      ],
+      [
+       132,
+       -94
+      ],
+      [
+       166,
+       -89
+      ],
+      [
+       203,
+       -50
+      ],
+      [
+       213,
+       -2
+      ],
+      [
+       191,
+       7
+      ],
+      [
+       193,
+       87
+      ],
+      [
+       22,
+       94
+      ],
+      [
+       25,
+       12
+      ]
+     ],
+     "properties": [
+      {
+       "name": "depth",
+       "type": "int",
+       "value": 363
+      }
+     ]
+    },
+    {
+     "id": 45,
+     "name": "front-3",
+     "type": "polygon",
+     "x": 1251,
+     "y": 628,
+     "polygon": [
+      [
+       14,
+       -37
+      ],
+      [
+       42,
+       -50
+      ],
+      [
+       42,
+       -71
+      ],
+      [
+       65,
+       -93
+      ],
+      [
+       89,
+       -91
+      ],
+      [
+       113,
+       -67
+      ],
+      [
+       134,
+       -50
+      ],
+      [
+       153,
+       -29
+      ],
+      [
+       159,
+       0
+      ],
+      [
+       139,
+       26
+      ],
+      [
+       89,
+       42
+      ],
+      [
+       39,
+       34
+      ]
+     ],
+     "properties": [
+      {
+       "name": "depth",
+       "type": "int",
+       "value": 665
+      }
+     ]
+    },
+    {
+     "id": 46,
+     "name": "front-4",
+     "type": "polygon",
+     "x": 1011,
+     "y": 178,
+     "polygon": [
+      [
+       17,
+       -39
+      ],
+      [
+       63,
+       -61
+      ],
+      [
+       103,
+       -36
+      ],
+      [
+       115,
+       1
+      ],
+      [
+       100,
+       22
+      ],
+      [
+       76,
+       23
+      ],
+      [
+       77,
+       41
+      ],
+      [
+       47,
+       47
+      ],
+      [
+       40,
+       25
+      ]
+     ],
+     "properties": [
+      {
+       "name": "depth",
+       "type": "int",
+       "value": 224
+      }
+     ]
+    },
+    {
+     "id": 47,
+     "name": "bridge-front",
+     "type": "polygon",
+     "x": 809,
+     "y": 529,
+     "polygon": [
+      [
+       25,
+       -3
+      ],
+      [
+       224,
+       3
+      ],
+      [
+       238,
+       -1
+      ],
+      [
+       240,
+       29
+      ],
+      [
+       232,
+       43
+      ],
+      [
+       8,
+       44
+      ],
+      [
+       -1,
+       37
+      ]
+     ],
+     "properties": [
+      {
+       "name": "depth",
+       "type": "int",
+       "value": 550
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 65,
+   "type": "objectgroup",
+   "name": "homes",
+   "visible": true,
+   "opacity": 1,
+   "draworder": "topdown",
+   "objects": [
+    {
+     "id": 49,
+     "name": "home-0-roof",
+     "type": "polygon",
+     "x": 304,
+     "y": 284,
+     "polygon": [
+      [
+       49,
+       -64
+      ],
+      [
+       94,
+       -83
+      ],
+      [
+       147,
+       -61
+      ],
+      [
+       201,
+       -6
+      ],
+      [
+       199,
+       16
+      ],
+      [
+       174,
+       21
+      ],
+      [
+       124,
+       -25
+      ],
+      [
+       72,
+       1
+      ],
+      [
+       40,
+       31
+      ],
+      [
+       14,
+       22
+      ]
+     ],
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 0
+      }
+     ]
+    },
+    {
+     "id": 50,
+     "name": "home-0-door",
+     "type": "point",
+     "x": 448,
+     "y": 435,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 0
+      }
+     ]
+    },
+    {
+     "id": 51,
+     "name": "home-0-decor",
+     "type": "point",
+     "x": 520,
+     "y": 409,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 0
+      }
+     ]
+    },
+    {
+     "id": 52,
+     "name": "home-0-tag",
+     "type": "point",
+     "x": 428,
+     "y": 184,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 0
+      }
+     ]
+    },
+    {
+     "id": 53,
+     "name": "home-1-roof",
+     "type": "polygon",
+     "x": -1080,
+     "y": 293,
+     "polygon": [
+      [
+       46,
+       -53
+      ],
+      [
+       94,
+       -65
+      ],
+      [
+       137,
+       -49
+      ],
+      [
+       178,
+       0
+      ],
+      [
+       179,
+       12
+      ],
+      [
+       158,
+       22
+      ],
+      [
+       115,
+       -12
+      ],
+      [
+       74,
+       20
+      ],
+      [
+       34,
+       28
+      ],
+      [
+       2,
+       14
+      ]
+     ],
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": 54,
+     "name": "home-1-door",
+     "type": "point",
+     "x": -950,
+     "y": 411,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": 55,
+     "name": "home-1-decor",
+     "type": "point",
+     "x": -876,
+     "y": 389,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": 56,
+     "name": "home-1-tag",
+     "type": "point",
+     "x": -982,
+     "y": 191,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": 57,
+     "name": "home-2-roof",
+     "type": "polygon",
+     "x": 1243,
+     "y": 68,
+     "polygon": [
+      [
+       46,
+       -37
+      ],
+      [
+       83,
+       -30
+      ],
+      [
+       118,
+       3
+      ],
+      [
+       123,
+       15
+      ],
+      [
+       105,
+       20
+      ],
+      [
+       75,
+       -7
+      ],
+      [
+       38,
+       19
+      ],
+      [
+       9,
+       16
+      ]
+     ],
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 2
+      }
+     ]
+    },
+    {
+     "id": 58,
+     "name": "home-2-door",
+     "type": "point",
+     "x": 1330,
+     "y": 151,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 2
+      }
+     ]
+    },
+    {
+     "id": 59,
+     "name": "home-2-decor",
+     "type": "point",
+     "x": 1370,
+     "y": 144,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 2
+      }
+     ]
+    },
+    {
+     "id": 60,
+     "name": "home-2-tag",
+     "type": "point",
+     "x": 1303,
+     "y": 113,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 2
+      }
+     ]
+    },
+    {
+     "id": 61,
+     "name": "home-3-roof",
+     "type": "polygon",
+     "x": 1438,
+     "y": 824,
+     "polygon": [
+      [
+       53,
+       -41
+      ],
+      [
+       106,
+       -58
+      ],
+      [
+       174,
+       -19
+      ],
+      [
+       185,
+       2
+      ],
+      [
+       157,
+       16
+      ],
+      [
+       117,
+       -22
+      ],
+      [
+       60,
+       7
+      ],
+      [
+       29,
+       27
+      ],
+      [
+       2,
+       20
+      ]
+     ],
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 3
+      }
+     ]
+    },
+    {
+     "id": 62,
+     "name": "home-3-door",
+     "type": "point",
+     "x": 1490,
+     "y": 913,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 3
+      }
+     ]
+    },
+    {
+     "id": 63,
+     "name": "home-3-decor",
+     "type": "point",
+     "x": 1564,
+     "y": 923,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 3
+      }
+     ]
+    },
+    {
+     "id": 64,
+     "name": "home-3-tag",
+     "type": "point",
+     "x": 1495,
+     "y": 804,
+     "point": true,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 3
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 74,
+   "type": "objectgroup",
+   "name": "interiors",
+   "visible": true,
+   "opacity": 1,
+   "draworder": "topdown",
+   "objects": [
+    {
+     "id": 66,
+     "name": "room-0",
+     "type": "rect",
+     "x": 298,
+     "y": 195,
+     "width": 214,
+     "height": 228,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "name": "cx",
+       "type": "int",
+       "value": 420
+      },
+      {
+       "name": "cy",
+       "type": "int",
+       "value": 304
+      }
+     ]
+    },
+    {
+     "id": 67,
+     "name": "room-0-wall",
+     "type": "polygon",
+     "x": 298,
+     "y": 285,
+     "polygon": [
+      [
+       29,
+       -47
+      ],
+      [
+       76,
+       -87
+      ],
+      [
+       127,
+       -90
+      ],
+      [
+       184,
+       -68
+      ],
+      [
+       216,
+       -13
+      ],
+      [
+       206,
+       28
+      ],
+      [
+       190,
+       40
+      ],
+      [
+       190,
+       126
+      ],
+      [
+       173,
+       140
+      ],
+      [
+       33,
+       136
+      ],
+      [
+       11,
+       114
+      ],
+      [
+       9,
+       31
+      ]
+     ],
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 0
+      }
+     ]
+    },
+    {
+     "id": 68,
+     "name": "room-1",
+     "type": "rect",
+     "x": -1085,
+     "y": 202,
+     "width": 196,
+     "height": 198,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 1
+      },
+      {
+       "name": "cx",
+       "type": "int",
+       "value": -982
+      },
+      {
+       "name": "cy",
+       "type": "int",
+       "value": 321
+      }
+     ]
+    },
+    {
+     "id": 69,
+     "name": "room-1-wall",
+     "type": "polygon",
+     "x": -1086,
+     "y": 292,
+     "polygon": [
+      [
+       31,
+       -36
+      ],
+      [
+       51,
+       -81
+      ],
+      [
+       96,
+       -82
+      ],
+      [
+       138,
+       -63
+      ],
+      [
+       180,
+       -23
+      ],
+      [
+       187,
+       12
+      ],
+      [
+       170,
+       34
+      ],
+      [
+       169,
+       86
+      ],
+      [
+       142,
+       104
+      ],
+      [
+       38,
+       106
+      ],
+      [
+       12,
+       87
+      ],
+      [
+       14,
+       26
+      ]
+     ],
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": 70,
+     "name": "room-2",
+     "type": "rect",
+     "x": 1226,
+     "y": 15,
+     "width": 149,
+     "height": 127,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "name": "cx",
+       "type": "int",
+       "value": 1307
+      },
+      {
+       "name": "cy",
+       "type": "int",
+       "value": 90
+      }
+     ]
+    },
+    {
+     "id": 71,
+     "name": "room-2-wall",
+     "type": "polygon",
+     "x": 1231,
+     "y": 71,
+     "polygon": [
+      [
+       19,
+       -32
+      ],
+      [
+       49,
+       -53
+      ],
+      [
+       88,
+       -50
+      ],
+      [
+       121,
+       -24
+      ],
+      [
+       140,
+       2
+      ],
+      [
+       135,
+       16
+      ],
+      [
+       127,
+       18
+      ],
+      [
+       125,
+       58
+      ],
+      [
+       112,
+       71
+      ],
+      [
+       30,
+       68
+      ],
+      [
+       18,
+       47
+      ],
+      [
+       16,
+       17
+      ]
+     ],
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 2
+      }
+     ]
+    },
+    {
+     "id": 72,
+     "name": "room-3",
+     "type": "rect",
+     "x": 1430,
+     "y": 753,
+     "width": 195,
+     "height": 171,
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 3
+      },
+      {
+       "name": "cx",
+       "type": "int",
+       "value": 1532
+      },
+      {
+       "name": "cy",
+       "type": "int",
+       "value": 844
+      }
+     ]
+    },
+    {
+     "id": 73,
+     "name": "room-3-wall",
+     "type": "polygon",
+     "x": 1430,
+     "y": 821,
+     "polygon": [
+      [
+       30,
+       -32
+      ],
+      [
+       72,
+       -64
+      ],
+      [
+       115,
+       -72
+      ],
+      [
+       160,
+       -46
+      ],
+      [
+       190,
+       -12
+      ],
+      [
+       196,
+       15
+      ],
+      [
+       180,
+       28
+      ],
+      [
+       178,
+       77
+      ],
+      [
+       157,
+       100
+      ],
+      [
+       47,
+       97
+      ],
+      [
+       21,
+       71
+      ],
+      [
+       19,
+       27
+      ]
+     ],
+     "properties": [
+      {
+       "name": "slot",
+       "type": "int",
+       "value": 3
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 81,
+   "type": "objectgroup",
+   "name": "farm",
+   "visible": true,
+   "opacity": 1,
+   "draworder": "topdown",
+   "objects": [
+    {
+     "id": 75,
+     "name": "plot-0",
+     "type": "rect",
+     "x": 370,
+     "y": 647.5,
+     "width": 70,
+     "height": 53,
+     "properties": [
+      {
+       "name": "index",
+       "type": "int",
+       "value": 0
+      }
+     ]
+    },
+    {
+     "id": 76,
+     "name": "plot-1",
+     "type": "rect",
+     "x": 453,
+     "y": 647.5,
+     "width": 70,
+     "height": 53,
+     "properties": [
+      {
+       "name": "index",
+       "type": "int",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": 77,
+     "name": "plot-2",
+     "type": "rect",
+     "x": 535,
+     "y": 647.5,
+     "width": 70,
+     "height": 53,
+     "properties": [
+      {
+       "name": "index",
+       "type": "int",
+       "value": 2
+      }
+     ]
+    },
+    {
+     "id": 78,
+     "name": "plot-3",
+     "type": "rect",
+     "x": 370,
+     "y": 713.5,
+     "width": 70,
+     "height": 53,
+     "properties": [
+      {
+       "name": "index",
+       "type": "int",
+       "value": 3
+      }
+     ]
+    },
+    {
+     "id": 79,
+     "name": "plot-4",
+     "type": "rect",
+     "x": 453,
+     "y": 713.5,
+     "width": 70,
+     "height": 53,
+     "properties": [
+      {
+       "name": "index",
+       "type": "int",
+       "value": 4
+      }
+     ]
+    },
+    {
+     "id": 80,
+     "name": "plot-5",
+     "type": "rect",
+     "x": 535,
+     "y": 713.5,
+     "width": 70,
+     "height": 53,
+     "properties": [
+      {
+       "name": "index",
+       "type": "int",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 91,
+   "type": "objectgroup",
+   "name": "places",
+   "visible": true,
+   "opacity": 1,
+   "draworder": "topdown",
+   "objects": [
+    {
+     "id": 82,
+     "name": "farm",
+     "type": "point",
+     "x": 481,
+     "y": 603,
+     "point": true,
+     "properties": [
+      {
+       "name": "label",
+       "type": "string",
+       "value": "내 텃밭"
+      }
+     ]
+    },
+    {
+     "id": 83,
+     "name": "plaza",
+     "type": "point",
+     "x": 1166,
+     "y": 623,
+     "point": true,
+     "properties": [
+      {
+       "name": "label",
+       "type": "string",
+       "value": "마을 광장"
+      }
+     ]
+    },
+    {
+     "id": 84,
+     "name": "shop",
+     "type": "point",
+     "x": 1364,
+     "y": 383,
+     "point": true,
+     "properties": [
+      {
+       "name": "label",
+       "type": "string",
+       "value": "마을 상점"
+      }
+     ]
+    },
+    {
+     "id": 85,
+     "name": "trail",
+     "type": "point",
+     "x": -558,
+     "y": 518,
+     "point": true,
+     "properties": [
+      {
+       "name": "label",
+       "type": "string",
+       "value": "과수원길"
+      }
+     ]
+    },
+    {
+     "id": 86,
+     "name": "picnic",
+     "type": "point",
+     "x": -633,
+     "y": 754,
+     "point": true,
+     "properties": [
+      {
+       "name": "label",
+       "type": "string",
+       "value": "피크닉 벤치"
+      }
+     ]
+    },
+    {
+     "id": 87,
+     "name": "fruit",
+     "type": "point",
+     "x": -982,
+     "y": 184,
+     "point": true,
+     "properties": [
+      {
+       "name": "label",
+       "type": "string",
+       "value": "귤나무"
+      }
+     ]
+    },
+    {
+     "id": 88,
+     "name": "mail",
+     "type": "point",
+     "x": 286,
+     "y": 422,
+     "point": true,
+     "properties": [
+      {
+       "name": "label",
+       "type": "string",
+       "value": "우체통"
+      }
+     ]
+    },
+    {
+     "id": 89,
+     "name": "bench",
+     "type": "point",
+     "x": 1441,
+     "y": 572,
+     "point": true,
+     "properties": [
+      {
+       "name": "label",
+       "type": "string",
+       "value": "광장 벤치"
+      }
+     ]
+    },
+    {
+     "id": 90,
+     "name": "fount",
+     "type": "point",
+     "x": 1327,
+     "y": 691,
+     "point": true,
+     "properties": [
+      {
+       "name": "label",
+       "type": "string",
+       "value": "분수"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 95,
+   "type": "objectgroup",
+   "name": "npcs",
+   "visible": true,
+   "opacity": 1,
+   "draworder": "topdown",
+   "objects": [
+    {
+     "id": 92,
+     "name": "npc-yellow",
+     "type": "point",
+     "x": 1458,
+     "y": 642,
+     "point": true,
+     "properties": [
+      {
+       "name": "kind",
+       "type": "string",
+       "value": "yellow"
+      },
+      {
+       "name": "amplitude",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "name": "speed",
+       "type": "float",
+       "value": 0.65
+      }
+     ]
+    },
+    {
+     "id": 93,
+     "name": "npc-blue",
+     "type": "point",
+     "x": 1277,
+     "y": 464,
+     "point": true,
+     "properties": [
+      {
+       "name": "kind",
+       "type": "string",
+       "value": "blue"
+      },
+      {
+       "name": "amplitude",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "name": "speed",
+       "type": "float",
+       "value": 0.53
+      }
+     ]
+    },
+    {
+     "id": 94,
+     "name": "npc-green",
+     "type": "point",
+     "x": 600,
+     "y": 572,
+     "point": true,
+     "properties": [
+      {
+       "name": "kind",
+       "type": "string",
+       "value": "green"
+      },
+      {
+       "name": "amplitude",
+       "type": "int",
+       "value": 17
+      },
+      {
+       "name": "speed",
+       "type": "float",
+       "value": 0.77
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "nextobjectid": 96,
+ "orientation": "orthogonal",
+ "renderorder": "right-down",
+ "tiledversion": "1.11.2",
+ "tileheight": 1,
+ "tilewidth": 1,
+ "type": "map",
+ "version": "1.10",
+ "width": 1672,
+ "properties": [
+  {
+   "name": "worldXMin",
+   "type": "int",
+   "value": -1254
+  }
+ ]
+}

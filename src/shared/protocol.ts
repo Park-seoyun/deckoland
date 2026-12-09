@@ -1,0 +1,120 @@
+// Wire format for the `/village` WebSocket. The server validates every inbound
+// message with these schemas; the client imports the inferred types.
+import { z } from 'zod';
+import { ACTION_ID_PATTERN } from './content';
+
+const position = { x: z.number(), y: z.number() };
+
+export const joinSchema = z.object({
+  type: z.literal('join'),
+  room: z.string(),
+  name: z.string(),
+  token: z.string().optional(),
+});
+
+/** Action payloads stay loosely typed here; `applyAction` reports bad fields as a failed result. */
+export const actionSchema = z.object({
+  type: z.literal('action'),
+  id: z.string().regex(ACTION_ID_PATTERN),
+  action: z.string(),
+  index: z.unknown().optional(),
+  kind: z.unknown().optional(),
+  accessory: z.unknown().optional(),
+  roof: z.unknown().optional(),
+  decor: z.unknown().optional(),
+});
+
+export const clientMessageSchema = z.discriminatedUnion('type', [
+  joinSchema,
+  z.object({ type: z.literal('move'), ...position }),
+  z.object({ type: z.literal('chat'), text: z.string() }),
+  z.object({ type: z.literal('sync') }),
+  actionSchema,
+]);
+
+export const homeOptionSchema = z.string().regex(/^[a-z0-9_-]{1,20}$|^#[a-f0-9]{6}$/);
+
+export const plotIndexSchema = z.number().int().min(0);
+
+export type ClientMessage = z.infer<typeof clientMessageSchema>;
+export type JoinMessage = z.infer<typeof joinSchema>;
+export type ActionMessage = z.infer<typeof actionSchema>;
+
+// ---- server -> client
+
+export interface SelfState {
+  coins: number;
+  bought: boolean;
+  potted: boolean;
+  harvest: number;
+  busyUntil: number;
+  focusStarted: number;
+  kind: string;
+  accessory: string;
+  roof: string;
+  decor: string;
+}
+
+export interface HomeView {
+  slot: number;
+  name: string;
+  roof: string;
+  decor: string;
+  potted: boolean;
+  busy: boolean;
+  busyUntil: number;
+}
+
+export interface WorldState {
+  rev: number;
+  plots: number[];
+  homes: HomeView[];
+  serverNow?: number;
+}
+
+export interface Presence {
+  id: string;
+  name: string;
+  slot: number;
+  kind: string;
+  busy: boolean;
+  accessory: string;
+  roof: string;
+  decor: string;
+  x?: number;
+  y?: number;
+}
+
+export interface ActionResult {
+  id: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface ChatEntry {
+  type: 'chat';
+  id: string;
+  name: string;
+  text: string;
+}
+
+export type ServerMessage =
+  | ({
+      type: 'welcome';
+      id: string;
+      slot: number;
+      token: string | null;
+      peers: Presence[];
+      messages: ChatEntry[];
+      serverNow?: number;
+    } & {
+      self: SelfState;
+      world: WorldState;
+    })
+  | { type: 'world'; world: WorldState }
+  | ({ type: 'state' | 'result' } & Partial<ActionResult> & { self: SelfState; world?: WorldState; serverNow?: number })
+  | ({ type: 'presence' } & Presence)
+  | { type: 'leave'; id: string }
+  | ChatEntry
+  | { type: 'effect'; action: string; id: string; actorId: string; name: string; x: number; y: number; index?: number }
+  | { type: 'error'; message: string };

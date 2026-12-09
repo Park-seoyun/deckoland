@@ -1,0 +1,63 @@
+// Entry point: wires the game state, HUD, overlay painter, weather and the Phaser scene together.
+import Phaser from 'phaser';
+import { PLOT_COUNT } from '../shared/village';
+import { Game, plotCenter } from './app';
+import { PropsPainter } from './render/props';
+import { type Client, VillageScene } from './render/scene';
+import { Atmosphere } from './render/weather';
+import { canvasEl, el } from './ui/dom';
+import { createHud } from './ui/hud';
+import { clear } from './world';
+
+const game = new Game();
+const painter = new PropsPainter();
+const atmosphere = new Atmosphere(canvasEl('weather'));
+const stage = el('stage');
+
+let scene: VillageScene | null = null;
+const hud = createHud(game, painter, () => scene?.game.canvas.focus({ preventScroll: true }));
+const client: Client = {
+  game,
+  painter,
+  atmosphere,
+  input: hud.input,
+  refreshHud: (_now, sky) => hud.refresh(sky),
+};
+scene = new VillageScene(client);
+
+new Phaser.Game({
+  type: Phaser.CANVAS,
+  parent: 'field',
+  backgroundColor: '#9dbe55',
+  width: stage.clientWidth,
+  height: stage.clientHeight,
+  scale: { mode: Phaser.Scale.RESIZE },
+  input: { keyboard: false },
+  scene,
+});
+
+// `?test` exposes a read-only-ish handle for automated checks; nothing in the game uses it.
+if (new URLSearchParams(location.search).has('test')) {
+  (globalThis as unknown as Window).deckoTest = {
+    places: game.places,
+    plots: PLOT_COUNT,
+    plotCenter,
+    clear,
+    go: (goal, action) => game.go(goal, action),
+    get: () =>
+      ({
+        p: { ...game.p },
+        ...game.state,
+        slot: game.slot,
+        owner: game.owner,
+        netStatus: game.netStatus,
+        route: game.route.length,
+        peers: [...game.peers.values()].map((m) => ({ id: m.id, name: m.name, x: m.x, y: m.y, busy: m.busy })),
+        cam: scene ? { ...scene.view.cam } : null,
+        scale: scene?.zoom ?? 0,
+      }) satisfies DeckoTestSnapshot,
+    act: (key) => game.act(key),
+    sync: () => game.sync(),
+    imageSizes: () => scene?.imageSizes() ?? {},
+  };
+}

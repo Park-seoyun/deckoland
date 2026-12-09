@@ -1,0 +1,30 @@
+import { defineConfig } from '@playwright/test';
+
+// Browser smoke tests for the real game loop: input, rendering, solo rules and a shared space.
+// `bun test` covers rules and the Durable Object; this covers what only a browser can show.
+const PORT = 8799;
+
+export default defineConfig({
+  testDir: './tests/e2e',
+  // `.e2e.ts` keeps these out of `bun test`, which also matches *.spec.ts / *.test.ts.
+  testMatch: '**/*.e2e.ts',
+  globalSetup: './tests/e2e/global-setup.ts',
+  fullyParallel: false,
+  workers: 1,
+  timeout: 90_000,
+  retries: 0,
+  reporter: [['list']],
+  use: {
+    baseURL: `http://127.0.0.1:${PORT}`,
+    viewport: { width: 1280, height: 800 },
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  webServer: {
+    command: `bun scripts/dev.ts --port ${PORT}`,
+    url: `http://127.0.0.1:${PORT}`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 90_000,
+    env: { DECKO_DO_LOCAL_DIR: '.wrangler/village-e2e' },
+  },
+});

@@ -1,18 +1,26 @@
 {
-  "dependencies": {
-    "ws": "^8.23.1"
-  },
   "name": "deckoland",
-  "version": "0.4.0",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "node preview.cjs",
-    "start": "node preview.cjs",
-    "test": "node server-test.cjs",
-    "build": "node build.cjs",
-    "dev:node": "node server.cjs",
-    "test:durable": "node durable-test.mjs"
+    "dev": "bun scripts/dev.ts",
+    "build": "bun scripts/build.ts",
+    "check": "biome check . && tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "test": "bun test",
+    "test:unit": "bun test tests/unit",
+    "test:e2e": "bunx playwright test",
+    "deploy": "bun run build && bunx wrangler deploy"
+  },
+  "dependencies": {
+    "phaser": "3.90.0",
+    "zod": "^4"
   },
   "devDependencies": {
-    "wrangler": "^4.172.1"
+    "@biomejs/biome": "^2",
+    "@playwright/test": "^1.65.2",
+    "@types/bun": "latest",
+    "typescript": "^5",
+    "wrangler": "^4"
   }
 }

@@ -1,0 +1,71 @@
+#!/usr/bin/env bun
+import { spawn } from 'node:child_process';
+// Local shared-space development: bundles the client into dist/ (rebuilt on change) and
+// runs Wrangler's local workerd with Durable Objects persisted under .wrangler/village-dev.
+import { watch } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildClient, WEB_OUTDIR } from './build';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const arg = (flag: string) => {
+  const i = process.argv.indexOf(flag);
+  return i < 0 ? undefined : process.argv[i + 1];
+};
+const port = arg('--port') ?? process.env.PORT ?? '8787';
+const host = arg('--host') ?? '127.0.0.1';
+
+let building: Promise<unknown> | null = null;
+async function rebuild(): Promise<void> {
+  if (building) return building as Promise<void>;
+  building = buildClient({ target: 'web', minify: false })
+    .then(() => console.log(`[dev] client rebuilt → ${path.relative(root, WEB_OUTDIR)}/`))
+    .catch((error: Error) => console.error(`[dev] build failed: ${error.message}`))
+    .finally(() => {
+      building = null;
+    });
+  return building as Promise<void>;
+}
+
+await rebuild();
+
+// Wrangler is a Node CLI; run it with node rather than under Bun's runtime.
+const wrangler = path.join(root, 'node_modules/wrangler/bin/wrangler.js');
+const worker = spawn(
+  'node',
+  [
+    wrangler,
+    'dev',
+    '--local',
+    '--ip',
+    host,
+    '--port',
+    port,
+    '--inspector-port',
+    process.env.DECKO_INSPECTOR_PORT ?? '9234',
+    '--persist-to',
+    process.env.DECKO_DO_LOCAL_DIR ?? '.wrangler/village-dev',
+  ],
+  {
+    cwd: root,
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      WRANGLER_SEND_METRICS: 'false',
+      XDG_CONFIG_HOME: process.env.DECKO_WRANGLER_CONFIG_DIR ?? path.join(tmpdir(), 'decko-wrangler-config'),
+    },
+  },
+);
+for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => worker.kill(signal));
+worker.on('exit', (code) => {
+  process.exitCode = code ?? 0;
+});
+
+let timer: ReturnType<typeof setTimeout> | null = null;
+watch(root, { recursive: true }, (_event, filename) => {
+  if (!filename || !/^(src[\\/](client|shared)|maps)[\\/]/.test(filename) || filename.includes('node_modules')) return;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => void rebuild(), 150);
+});
+console.log(`[dev] watching src/client, src/shared, maps — the browser reload is manual`);

@@ -1,6 +1,6 @@
 # 덱코랜드 개발 지침
 
-작업 전 [게임 설계](docs/GAME-DESIGN.md), [조작·HUD 기준](docs/GAME-UX.md), [멀티플레이 설계](docs/MULTIPLAYER.md)에서 변경 범위를 확인한다. 목표나 제안을 구현 완료로 보고하지 않는다.
+작업 전 [게임 설계](docs/GAME-DESIGN.md), [조작·HUD 기준](docs/GAME-UX.md), [멀티플레이 설계](docs/MULTIPLAYER.md)에서 변경 범위를 확인한다. 목표나 제안을 구현 완료로 보고하지 않는다. 실행·빌드 명령과 구조는 [README.md](README.md)가 정본이다.
 
 ## 바꾸면 안 되는 기준
 
@@ -12,9 +12,17 @@
 
 ## 코드와 검증
 
-- `index.html`, `game.js`, `weather.js`: HUD와 Phaser 월드. `world-rules.cjs`: 공유 규칙. `worker.mjs`, `wrangler.jsonc`: Worker와 Durable Object. `server.cjs`: 별도 로컬 Node 검증 서버.
-- Node 22 이상에서 `npm ci`, `npm run build`. 입력과 HUD는 브라우저에서 걷기, 메뉴 닫기, 채팅 입력, 포커스 복귀까지 확인한다.
-- 서버 변경 시 `npm test`와 `npm run test:durable`을 둘 다 실행한다. 같은 방 두 클라이언트와 별도 방에서 확인한다. 저장이나 시간이 바뀌면 서버 재시작과 재접속도 확인한다.
+- `src/client/`가 브라우저 게임이다: `render/scene.ts`(Phaser 월드), `ui/`(DOM HUD·입력), `world.ts`(충돌·길찾기), `net.ts`(서버 접속). `src/server/`가 Worker 진입점, `VillageSpace` Durable Object, 규칙, SQLite 저장·마이그레이션이다. `src/shared/`에 프로토콜·수치·맵 스키마, `maps/village.json`에 Tiled 지도가 있다.
+- Bun 1.4 이상에서 `bun install`, `bun run build`. 입력과 HUD는 브라우저에서 걷기, 메뉴 닫기, 채팅 입력, 포커스 복귀까지 확인한다.
+- 변경마다 `bun run check`와 `bun test`를 돌린다. `bun test`의 통합 테스트가 로컬 Wrangler를 띄워 같은 방 두 클라이언트와 별도 방, 서버 재시작과 재접속까지 확인한다. 화면·입력·공간 공유가 바뀌면 `bun run test:e2e`도 돌린다.
 - 실기기와 패드 호환은 에뮬레이션만으로 완료 처리하지 않는다. 기기, 브라우저, 시험 절차와 미검증 항목을 남긴다.
-- 생성물, 의존성, 브라우저·서버 로컬 저장 데이터와 비밀키는 커밋하지 않는다. 에셋의 출처와 사용 조건을 확인한다. Phaser가 포함된 배포본에는 기존 MIT 고지를 동봉한다. 이 고지는 덱코랜드 코드나 아트 전체의 라이선스를 뜻하지 않는다.
-- 운영 배포와 저장 데이터 마이그레이션은 소스 변경과 분리한다.
+- 생성물, 의존성, 브라우저·서버 로컬 저장 데이터와 비밀키는 커밋하지 않는다. 에셋의 출처와 사용 조건을 확인한다. Phaser가 포함된 배포본에는 기존 MIT 고지를 동봉한다(`licenses/`, 오프라인 단일 파일 상단 고지). 이 고지는 덱코랜드 코드나 아트 전체의 라이선스를 뜻하지 않는다.
+- 운영 배포(`bunx wrangler deploy`)와 저장 데이터 마이그레이션은 소스 변경과 분리하며, 소유자가 요청할 때만 한다.
+
+## 소스만 봐서 알기 어려운 것
+
+- Wrangler와 Playwright는 Node CLI다. `bunx wrangler …`, `bunx playwright …`로 실행하고 `bun --bun`으로 돌리지 않는다.
+- 두 빌드 타깃(`dist/`, `덱코랜드 - 플레이.html`)은 `bun run build`로 함께 나온다. 단일 파일 빌드가 깨져도 `bun run test:e2e`가 알려주므로 그 테스트를 생략하지 않는다.
+- `maps/village.json`은 Tiled에서 편집한다. 레이어·오브젝트 이름은 `src/shared/map.ts`와 계약이며, 서버의 행동 반경 좌표도 이 맵에서 나온다.
+- `tests/unit/legacy-reference.ts`는 프로토타입의 손좌표를 고정한 비교 기준이다. 새 동작에 맞춰 고치지 않는다.
+- 자동화 실행에서는 효과음을 꺼둔다(기본값). 설정에서 소리를 켜지 않는다.

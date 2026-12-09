@@ -1,0 +1,52 @@
+// Build-time constants, replaced by `scripts/build.ts` for each output target.
+declare const __BUILD_TARGET__: 'web' | 'solo';
+
+// Bun's bundler turns image imports into hashed URLs; the single-file build inlines them as data URLs.
+declare module '*.webp' {
+  const url: string;
+  export default url;
+}
+
+interface DeckoTestSnapshot {
+  p: { x: number; y: number };
+  coins: number;
+  start: number;
+  paid: number;
+  potted: boolean;
+  bought: boolean;
+  harvest: number;
+  plots: number[];
+  kind: string;
+  accessory: string;
+  roof: string;
+  decor: string;
+  weather: string;
+  time: string;
+  lowMotion: boolean;
+  messages: unknown[];
+  slot: number;
+  owner: string | null;
+  netStatus: string;
+  route: number;
+  peers: { id: string; name: string; x?: number; y?: number; busy: boolean }[];
+  cam: { x: number; y: number } | null;
+  scale: number;
+}
+
+interface DeckoTestHandle {
+  places: Record<string, { x: number; y: number; label?: string }>;
+  plots: number;
+  plotCenter(index: number): { x: number; y: number };
+  clear(x: number, y: number): boolean;
+  go(goal: { x: number; y: number }, action?: (() => void) | null): boolean;
+  get(): DeckoTestSnapshot;
+  act(key?: string | null): void;
+  sync(): void;
+  /** Loaded source image sizes; a failed load shows up as Phaser's 64x64 placeholder. */
+  imageSizes(): Record<string, { w: number; h: number }>;
+}
+
+interface Window {
+  /** Present when the page is opened with `?test`. */
+  deckoTest: DeckoTestHandle;
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "deckoland",
-  "main": "worker.mjs",
+  "main": "src/server/index.ts",
   "compatibility_date": "2026-12-09",
   "assets": {
     "binding": "ASSETS",
@@ -9,7 +9,7 @@
     "run_worker_first": ["/village"]
   },
   "durable_objects": {
-    "bindings": [{"name":"VILLAGES","class_name":"VillageSpace"}]
+    "bindings": [{ "name": "VILLAGES", "class_name": "VillageSpace" }]
   },
-  "migrations": [{"tag":"v1","new_sqlite_classes":["VillageSpace"]}]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VillageSpace"] }]
 }

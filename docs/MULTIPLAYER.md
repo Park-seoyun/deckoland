@@ -2,7 +2,7 @@
 
 ## 현재 구조
 
-Phaser 클라이언트는 같은 출처의 `/village?room=CODE`에 WebSocket으로 접속한다. Cloudflare Worker는 정규화한 방 코드마다 SQLite 기반 Durable Object(`VillageSpace`) 하나를 사용한다. 현재 방마다 영속 프로필·집 자리는 네 개다. 로컬 Wrangler가 이 경로를 실행하며 Node 서버는 별도 검증용이다.
+Phaser 클라이언트는 같은 출처의 `/village?room=CODE`에 WebSocket으로 접속한다. Cloudflare Worker는 정규화한 방 코드마다 SQLite 기반 Durable Object(`VillageSpace`) 하나를 사용한다. 현재 방마다 영속 프로필·집 자리는 네 개다. 로컬 Wrangler(`bun run dev`, workerd)가 이 경로를 그대로 실행하므로 별도 검증 서버는 없다.
 
 | 종류 | 처리 |
 | --- | --- |

@@ -7,5 +7,9 @@ dist/
 .env*
 .DS_Store
 
+# Test artifacts
+test-results/
+playwright-report/
+
 # Generated offline build
 /덱코랜드 - 플레이.html

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#314238" />
+    <title>덱코랜드 · 쉬는 틈</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main id="stage">
+      <div id="field"></div>
+      <canvas id="props" aria-hidden="true"></canvas>
+      <canvas id="weather" aria-hidden="true"></canvas>
+      <div id="loading">덱코가 마을로 오는 중…</div>
+
+      <div class="hud">
+        <div class="top">
+          <div class="badge glass">
+            <div class="overline">
+              <span id="clock">--:--</span><span id="daypart">낮</span><span id="weatherLabel">☀ 맑음</span>
+            </div>
+            <b id="where">강변 마을</b>
+          </div>
+          <div class="cluster">
+            <button id="net" class="hudbtn optional" title="같은 스페이스 참여">혼자</button>
+            <span id="spaceCount" class="count glass" hidden></span>
+            <div class="coin glass" aria-label="보유 코인"><i>·</i><span id="wallet">8</span></div>
+            <button id="focus" class="hudbtn green">일하기</button>
+          </div>
+        </div>
+
+        <div id="note" role="status" aria-live="polite"></div>
+        <div id="spaceEvent" class="glass" role="status" aria-live="polite" hidden></div>
+        <div id="joystick" aria-hidden="true"><i id="joystickNub"></i></div>
+        <div id="help" class="help">이동 WASD · 땅 탭　행동 E</div>
+
+        <div class="bottom">
+          <nav class="dock glass" aria-label="마을 바로가기">
+            <button data-go="home"><span class="icon">⌂</span>내 집</button>
+            <button data-go="farm"><span class="icon">♧</span>텃밭</button>
+            <button data-go="plaza"><span class="icon">♨</span>광장</button>
+            <button data-go="trail" class="extra"><span class="icon">♧</span>산책길</button>
+            <button id="wardrobe"><span class="icon">✿</span>꾸미기</button>
+            <button id="settings"><span class="icon">⚙</span>설정</button>
+          </nav>
+          <div class="joint">
+            <button class="hudbtn" id="wave" hidden><b aria-hidden="true">✋</b> 인사</button>
+            <button class="hudbtn" id="chatToggle">채팅</button>
+            <button id="go" class="hudbtn action" hidden></button>
+          </div>
+        </div>
+
+        <section id="chat" class="glass" hidden>
+          <header>
+            <h2>광장 채팅</h2>
+            <button id="chatClose" aria-label="광장 채팅 닫기">×</button>
+          </header>
+          <div id="log" aria-live="polite"></div>
+          <form id="chatForm">
+            <input id="chatInput" maxlength="140" aria-label="광장 대화 입력" placeholder="잠깐 쉴래?" />
+            <button class="hudbtn green">보내기</button>
+          </form>
+        </section>
+      </div>
+
+      <section id="focusRoom" class="focus-meter glass" hidden aria-label="집중 진행">
+        <span class="overline">내 집 · 집중 시간</span>
+        <span id="timer" aria-label="집중 남은 시간">1:00</span>
+        <progress id="focusProgress" aria-label="집중 진행률" max="1" value="0"></progress>
+        <button id="leaveHome" class="hudbtn green">집중 끝내기</button>
+      </section>
+
+      <section id="drawer" hidden>
+        <div class="panel" role="dialog" aria-modal="true" aria-label="마을 메뉴">
+          <div class="panel-head">
+            <div class="overline">덱코랜드</div>
+            <button id="closeModal" aria-label="메뉴 닫기">×</button>
+          </div>
+
+          <div data-panel="style" hidden>
+            <h2>덱코와 내 집 꾸미기</h2>
+            <canvas id="portrait" width="160" height="125" aria-label="꾸미기 미리보기"></canvas>
+            <div class="selection">
+              <label>
+                덱코 색
+                <select id="kind"><option value="red">산호</option><option value="yellow">노랑</option><option value="blue">파랑</option><option value="green">이끼</option></select>
+              </label>
+              <label>
+                소품
+                <select id="accessory"><option value="none">없음</option><option value="leaf">새싹</option><option value="flower">꽃</option><option value="glasses">안경</option></select>
+              </label>
+              <label>
+                지붕
+                <select id="roof"><option value="original">기본</option><option value="coral">코랄</option><option value="mint">민트</option><option value="blue">남색</option><option value="plum">자두</option></select>
+              </label>
+              <label>
+                집 앞
+                <select id="decor"><option value="none">기본</option><option value="lamp">작은 등</option><option value="planter">꽃화분</option></select>
+              </label>
+            </div>
+            <button class="hudbtn green" id="saveStyle">꾸미기 적용</button>
+          </div>
+
+          <div data-panel="settings" hidden>
+            <h2>마을 설정</h2>
+            <p>패드: 왼쪽 스틱 또는 방향 버튼 이동 · A 행동 · B 닫기 · X 인사 · Y 꾸미기</p>
+            <p>자동은 기기의 현재 시각을 따르고, 날씨는 게임 안에서 바뀌어. 수동으로 골라 볼 수도 있어.</p>
+            <div class="selection">
+              <label>
+                시간
+                <select id="set-time"><option value="auto">자동</option><option value="day">낮</option><option value="evening">저녁</option><option value="night">밤</option></select>
+              </label>
+              <label>
+                날씨
+                <select id="set-weather"><option value="auto">자동</option><option value="clear">맑음</option><option value="rain">비</option><option value="snow">눈</option></select>
+              </label>
+            </div>
+            <div class="stack">
+              <button class="hudbtn" id="sound" aria-pressed="false">소리 끔</button>
+              <label style="display:flex;align-items:center">
+                <input type="checkbox" id="lowMotion" />
+                카메라 움직임과 날씨 효과 줄이기
+              </label>
+              <button class="hudbtn" onclick="document.getElementById('net').click()">같이 하기 메뉴</button>
+            </div>
+          </div>
+
+          <div data-panel="join" hidden>
+            <h2>동료와 같은 마을에</h2>
+            <p>실행 중인 같은 서버에서 동일한 방 코드를 입력하면 함께 걷고 채팅할 수 있어. 파일만 열면 혼자 플레이하는 모드야.</p>
+            <form class="stack" id="joinForm">
+              <label>
+                마을 코드
+                <input id="room" required maxlength="32" pattern="[a-zA-Z0-9_\-]+" value="garden" />
+              </label>
+              <label>
+                내 이름
+                <input id="nickname" required maxlength="24" value="덱코" />
+              </label>
+              <button class="hudbtn green">마을 들어가기</button>
+              <button type="button" class="hudbtn" id="leaveSpace" hidden>스페이스 나가기</button>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

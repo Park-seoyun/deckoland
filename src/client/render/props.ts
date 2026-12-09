@@ -1,0 +1,240 @@
+// The 2D overlay above the Phaser canvas: crops, roof tints, name tags and particle bursts.
+import { GROW_MS } from '../../shared/content';
+import { PLOT_COUNT, type Point, villageMap } from '../../shared/village';
+import type { Game, Profile } from '../app';
+import { plotCenter } from '../app';
+import { ROOF_COLORS, SCENE_SPOTS, SPRITES } from './atlas';
+
+export interface View {
+  vw: number;
+  vh: number;
+  scale: number;
+  cam: Point;
+  focusMix: number;
+  quiet: boolean;
+}
+
+type SourceImages = Record<string, CanvasImageSource & { width: number; height: number }>;
+
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** Home exterior as seen by others: from the world broadcast, or a peer's own look before that arrives. */
+type HomeView = Partial<Pick<Profile, 'roof' | 'decor' | 'potted'>> & { name?: string; busy?: boolean };
+
+export class PropsPainter {
+  private c: CanvasRenderingContext2D | null = null;
+  private images: SourceImages = {};
+
+  setContext(context: CanvasRenderingContext2D): void {
+    this.c = context;
+  }
+
+  setImages(images: SourceImages): void {
+    this.images = images;
+  }
+
+  private rr(x: number, y: number, w: number, h: number, r: number, color: string): void {
+    const c = this.c!;
+    c.fillStyle = color;
+    c.beginPath();
+    c.roundRect(x, y, w, h, r);
+    c.fill();
+  }
+
+  private ell(x: number, y: number, a: number, b: number, color: string): void {
+    const c = this.c!;
+    c.fillStyle = color;
+    c.beginPath();
+    c.ellipse(x, y, a, b, 0, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  private poly(points: Point[], color: string): void {
+    const c = this.c!;
+    c.fillStyle = color;
+    c.beginPath();
+    points.forEach(({ x, y }, i) => {
+      if (i) c.lineTo(x, y);
+      else c.moveTo(x, y);
+    });
+    c.closePath();
+    c.fill();
+  }
+
+  private text(s: string, x: number, y: number, size = 14, color = '#392b20'): void {
+    const c = this.c!;
+    c.textAlign = 'center';
+    c.font = `700 ${size}px system-ui,sans-serif`;
+    c.fillStyle = color;
+    c.fillText(s, x, y);
+  }
+
+  private tag(s: string, x: number, y: number): void {
+    const c = this.c!;
+    c.font = '700 13px system-ui';
+    const w = c.measureText(s).width + 20;
+    this.rr(x - w / 2, y - 18, w, 24, 9, '#fff6da');
+    this.text(s, x, y, 13);
+  }
+
+  private plant(x: number, y: number, ready: boolean): void {
+    this.ell(x, y + 6, 13, 5, '#77633976');
+    this.rr(x - 2, y - 20, 4, 22, 2, '#568a42');
+    this.ell(x - 6, y - 13, 8, 4, '#74a348');
+    this.ell(x + 6, y - 20, 8, 4, '#9ac855');
+    if (ready) {
+      this.ell(x, y - 4, 11, 13, '#f2a03d');
+      this.ell(x - 4, y - 6, 4, 3, '#ffd17a');
+      this.ell(x - 5, y - 15, 6, 4, '#71a13f');
+      this.ell(x + 4, y - 17, 6, 4, '#72a85a');
+    }
+  }
+
+  private flower(x: number, y: number, color = '#fff5d1'): void {
+    for (let j = 0; j < 5; j++) {
+      const a = j * Math.PI * 0.4;
+      this.ell(x + Math.cos(a) * 5, y + Math.sin(a) * 5, 4.1, 4.1, color);
+    }
+    this.ell(x, y, 3, 3, '#f1a43c');
+  }
+
+  private pot(x: number, y: number): void {
+    this.ell(x, y + 4, 13, 5, '#556c3b75');
+    this.rr(x - 12, y - 12, 24, 16, 5, '#c7704e');
+    this.rr(x - 14, y - 16, 28, 6, 4, '#e29365');
+    this.rr(x - 1, y - 34, 3, 20, 1, '#699849');
+    this.flower(x, y - 35, '#fff0bb');
+  }
+
+  private accessory(x: number, y: number, kind: string, k = 1): void {
+    const c = this.c!;
+    if (kind === 'leaf') {
+      this.ell(x + 4 * k, y - 2 * k, 5 * k, 2.6 * k, '#73974d');
+      this.ell(x - 2 * k, y, 4 * k, 2 * k, '#a4bb5a');
+    } else if (kind === 'flower') this.flower(x + 2 * k, y, '#ffe8aa');
+    else if (kind === 'glasses') {
+      c.strokeStyle = '#5b4531';
+      c.lineWidth = k * 1.4;
+      for (const a of [-1, 1]) {
+        c.beginPath();
+        c.arc(x + a * 8 * k, y + 9 * k, 5 * k, 0, Math.PI * 2);
+        c.stroke();
+      }
+      this.rr(x - 3 * k, y + 8 * k, 6 * k, k, k, '#5b4531');
+    }
+  }
+
+  /** Draws a Decko portrait on the wardrobe canvas. */
+  portrait(canvas: HTMLCanvasElement, kind: string, hat: string): void {
+    const sprite = SPRITES[kind];
+    const image = sprite && this.images[sprite.image];
+    if (!sprite || !image) return;
+    const previous = this.c;
+    this.c = canvas.getContext('2d');
+    const c = this.c!;
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    const w = canvas.width * 0.58;
+    const h = (w * sprite.h) / sprite.w;
+    const x = (canvas.width - w) / 2;
+    const y = (canvas.height - h) * 0.6;
+    c.drawImage(image, sprite.x, sprite.y, sprite.w, sprite.h, x, y, w, h);
+    this.accessory(x + w * 0.48, y + 10, hat, canvas.width / 80);
+    this.c = previous;
+  }
+
+  paint(game: Game, view: View): void {
+    const c = this.c;
+    if (!c) return;
+    const now = game.worldNow();
+    c.clearRect(0, 0, view.vw, view.vh);
+    c.save();
+    c.scale(view.scale, view.scale);
+    c.translate(-view.cam.x, -view.cam.y);
+
+    for (let i = 0; i < PLOT_COUNT; i++) {
+      if (!game.state.plots[i]) continue;
+      const f = plotCenter(i);
+      const ready = now - game.state.plots[i]! >= GROW_MS;
+      if (!ready) this.ell(f.x, f.y + 3, 20, 11, '#7453403b');
+      this.plant(f.x, f.y + 5, ready);
+    }
+    if (game.near() === 'farm' && !game.state.start) {
+      const f = plotCenter(game.currentPlot());
+      c.strokeStyle = '#fff5c6b0';
+      c.lineWidth = 2.5;
+      c.beginPath();
+      c.roundRect(f.x - 34, f.y - 25, 68, 50, 8);
+      c.stroke();
+    }
+
+    for (const home of villageMap.homes) {
+      const i = home.slot;
+      const peer = [...game.peers.values()].find((m) => m.slot === i);
+      const mine = i === game.slot;
+      const publicHome = game.worldState?.homes?.find((m) => m && m.slot === i);
+      const viewOf: HomeView | undefined = mine ? (game.draft ?? game.state) : (publicHome ?? peer);
+      const tint = viewOf && ROOF_COLORS[viewOf.roof ?? ''];
+      if (!(mine && view.focusMix > 0.13) && tint) {
+        c.save();
+        c.globalCompositeOperation = 'source-over';
+        c.globalAlpha = 0.84;
+        this.poly(home.roof, tint);
+        c.globalAlpha = 0.14;
+        this.poly(home.roof.slice(0, Math.ceil(home.roof.length / 2) + 1), '#fff5db');
+        c.restore();
+      }
+      if (viewOf?.decor === 'planter' || viewOf?.potted) this.pot(home.decor.x, home.decor.y);
+      if (viewOf?.decor === 'lamp') {
+        this.rr(home.decor.x - 2, home.decor.y - 31, 4, 34, 2, '#5f6545');
+        this.ell(home.decor.x, home.decor.y - 31, 7, 9, '#fff3ad');
+        this.ell(home.decor.x, home.decor.y + 1, 9, 4, '#6f7a4488');
+      }
+      const ownerName = peer?.name ?? publicHome?.name ?? '덱코';
+      if (!mine && (peer?.busy || publicHome?.busy)) this.tag(`◉  ${ownerName} · 일하는 중`, home.tag.x, home.tag.y);
+      else if (!mine && (peer || publicHome) && distance(game.p, home.door) < 280)
+        this.tag(`${ownerName}의 집`, home.tag.x, home.tag.y);
+    }
+
+    if (game.owner && game.waveEnds > game.t) this.tag('안녕!', game.p.x, game.p.y - 65);
+
+    if (game.target) {
+      const g = game.route.at(-1) ?? game.target.goal;
+      const zz = 0.77 + 0.23 * Math.sin(game.t * 7) ** 2;
+      c.strokeStyle = '#fff7d7';
+      c.lineWidth = 2.5;
+      c.beginPath();
+      c.ellipse(g.x, g.y, 10 * zz, 6 * zz, 0, 0, Math.PI * 2);
+      c.stroke();
+    }
+
+    if (!view.quiet) {
+      for (const f of game.fx) {
+        const q = f.life / f.duration;
+        c.globalAlpha = 1 - q;
+        this.ell(
+          f.x + f.dx * q,
+          f.y + f.dy * q - 17 * Math.sin(Math.PI * q),
+          f.kind === 'water' ? 2.3 : 3.4,
+          3.4,
+          f.kind === 'water' ? '#aaf4ee' : '#fff1a6',
+        );
+        c.globalAlpha = 1;
+      }
+    }
+
+    if (game.p.x < 230 && game.p.x > -290 && !game.state.start) this.tag('← 과수원길', -35, 462);
+    if (!game.state.start && game.state.accessory !== 'none')
+      this.accessory(game.p.x, game.p.y - 48, game.state.accessory, 0.86);
+    if (game.friendChat && !game.owner && distance(game.p, SCENE_SPOTS.benchNpc) < 260)
+      this.tag('잠깐 쉴래?', 1459, 581);
+
+    for (const m of game.peers.values()) {
+      if (m.busy || !Number.isFinite(m.drawX) || distance(game.p, { x: m.drawX!, y: m.drawY! }) >= 310) continue;
+      if (m.accessory && m.accessory !== 'none') this.accessory(m.drawX!, m.drawY! - 47, m.accessory, 0.86);
+      this.tag(m.name, m.drawX!, m.drawY! - 62);
+      if (m.spoke && m.spoke.until > game.t) this.tag(m.spoke.text.slice(0, 24), m.drawX!, m.drawY! - 88);
+    }
+
+    c.restore();
+  }
+}

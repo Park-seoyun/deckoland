@@ -1,0 +1,307 @@
+// Integration test against a real local Wrangler / workerd process (Durable Objects + SQLite).
+// Set DECKO_TEST_ORIGIN to run against an already running server instead of spawning one.
+import { afterAll, expect, test } from 'bun:test';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { connect as netConnect } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const tmp = await mkdtemp(path.join(tmpdir(), 'decko-wrangler-'));
+const supplied = process.env.DECKO_TEST_ORIGIN;
+const port = Number(process.env.DECKO_TEST_PORT || 8896);
+const origin = supplied || `http://127.0.0.1:${port}`;
+const log: string[] = [];
+let worker: ReturnType<typeof Bun.spawn> | null = null;
+const opened: WebSocket[] = [];
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Collects a child process's output so failures can show Wrangler's log. */
+async function pump(stream: ReadableStream<Uint8Array> | number | undefined, into: string[]): Promise<void> {
+  if (!stream || typeof stream === 'number') return;
+  const reader = stream.getReader();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    into.push(String(value));
+  }
+}
+const code = `test-${randomUUID().slice(0, 12)}`;
+
+async function start(): Promise<void> {
+  if (supplied) return;
+  log.length = 0;
+  worker = Bun.spawn(
+    [
+      'node',
+      path.join(root, 'node_modules/wrangler/bin/wrangler.js'),
+      'dev',
+      '--local',
+      '--ip',
+      '127.0.0.1',
+      '--port',
+      String(port),
+      '--inspector-port',
+      String(port + 1000),
+      '--persist-to',
+      path.join(tmp, 'state'),
+    ],
+    {
+      cwd: root,
+      env: { ...process.env, WRANGLER_SEND_METRICS: 'false', XDG_CONFIG_HOME: path.join(tmp, 'config') },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+  );
+  void pump(worker.stdout, log);
+  void pump(worker.stderr, log);
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    if (worker.exitCode !== null || Date.now() > deadline) throw new Error(`Wrangler failed: ${log.join('')}`);
+    try {
+      const r = await fetch(`${origin}/village?room=${code}`, { signal: AbortSignal.timeout(600) });
+      if (r.status === 426) return;
+    } catch {
+      // Not up yet.
+    }
+    await wait(180);
+  }
+}
+
+async function stop(): Promise<void> {
+  for (const ws of opened.splice(0)) ws.close();
+  if (worker && worker.exitCode === null) {
+    worker.kill('SIGTERM');
+    await worker.exited;
+  }
+  worker = null;
+}
+
+interface Inbox {
+  [type: string]: unknown;
+}
+
+interface Welcome extends Inbox {
+  slot: number;
+  id: string;
+  token: string;
+  peers: { id: string; busy: boolean; x?: number; y?: number; hash?: string; token?: string }[];
+  self: { kind: string; coins: number; focusStarted: number; roof: string };
+  world: { plots: number[]; homes: { roof: string; decor: string; potted: boolean }[] };
+  messages: { text: string }[];
+}
+
+function connect(room: string, name: string, token: string | null, headers: Record<string, string> = {}) {
+  // Bun's WebSocket accepts a headers option (the DOM type only lists subprotocols).
+  const ws = new WebSocket(`${origin.replace(/^http/, 'ws')}/village?room=${encodeURIComponent(room)}`, {
+    headers: { Origin: origin, ...headers },
+  } as unknown as string[]);
+  opened.push(ws);
+  const inbox: Inbox[] = [];
+  ws.addEventListener('error', () => {});
+  ws.addEventListener('message', (event) => inbox.push(JSON.parse(String(event.data))));
+  const send = (o: unknown) => ws.send(JSON.stringify(o));
+  const get = async <T extends Inbox>(type: string, where: (m: T) => boolean = () => true): Promise<T> => {
+    const deadline = Date.now() + 6500;
+    for (;;) {
+      const i = inbox.findIndex((m) => m.type === type && where(m as T));
+      if (i >= 0) return inbox.splice(i, 1)[0] as T;
+      if (Date.now() > deadline) throw new Error(`Timeout ${type} ${JSON.stringify(inbox)}`);
+      await wait(12);
+    }
+  };
+  ws.addEventListener('open', () => send({ type: 'join', room, name, token }));
+  return {
+    ws,
+    inbox,
+    send,
+    get,
+    move: (x: number, y: number) => send({ type: 'move', x, y }),
+    action(id: string, action: string, extra: Record<string, unknown> = {}) {
+      send({ type: 'action', id, action, ...extra });
+      return get<{ id: string; ok: boolean }>('result', (m) => m.id === id);
+    },
+  };
+}
+
+/** Sends a raw WebSocket upgrade and resolves the HTTP status the server answered with. */
+function rawUpgrade(pathname: string, originHeader: string): Promise<number> {
+  const url = new URL(origin);
+  return new Promise((resolve, reject) => {
+    const socket = netConnect({ host: url.hostname, port: Number(url.port || 80) }, () => {
+      socket.write(
+        `GET ${pathname} HTTP/1.1\r\nHost: ${url.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nOrigin: ${originHeader}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`,
+      );
+    });
+    socket.once('data', (chunk) => {
+      const match = /HTTP\/1\.1 (\d{3})/.exec(String(chunk));
+      socket.destroy();
+      if (match) resolve(Number(match[1]));
+      else reject(new Error(`No status line: ${String(chunk)}`));
+    });
+    socket.once('error', reject);
+  });
+}
+
+const closed = (ws: WebSocket) => new Promise<void>((resolve) => ws.addEventListener('close', () => resolve()));
+
+test('village Durable Object: rules, persistence, recovery and isolation', async () => {
+  await start();
+
+  // Handshake gates at the worker.
+  expect(await rawUpgrade(`/village?room=${code}`, 'http://invalid.example')).toBe(403);
+  expect(await rawUpgrade('/village?room=bad%20room', origin)).toBe(400);
+  expect((await fetch(`${origin}/village?room=${code}`)).status).toBe(426);
+
+  const a = connect(code, '덱코', null);
+  const A: Welcome = await a.get('welcome');
+  expect(A.slot).toBe(0);
+
+  // Room codes are case-insensitive; the second player gets the next house and sees the first.
+  const b = connect(code.toUpperCase(), '민트', null);
+  const B: Welcome = await b.get('welcome');
+  expect(B.slot).toBe(1);
+  expect(B.peers[0]?.id).toBe(A.id);
+
+  // Another room code is another isolated space.
+  const outside = connect(`${code}b`, '다른 마을', null);
+  const O: Welcome = await outside.get('welcome');
+  expect(O.slot).toBe(0);
+  expect(O.peers).toEqual([]);
+
+  // Two players plant the same plot at once: exactly one wins and both converge on one revision.
+  a.move(481, 603);
+  b.move(500, 601);
+  const race = await Promise.all([a.action('p1', 'plant', { index: 3 }), b.action('p2', 'plant', { index: 3 })]);
+  expect(race.filter((x) => x.ok).length).toBe(1);
+  const garden = await Promise.any([
+    a.get<{ world: { plots: number[]; rev: number } }>('world', (m) => m.world.plots[3]! > 0),
+    b.get<{ world: { plots: number[]; rev: number } }>('world', (m) => m.world.plots[3]! > 0),
+  ]);
+  expect(garden.world.plots[3]).toBeGreaterThan(0);
+  a.send({ type: 'sync' });
+  b.send({ type: 'sync' });
+  const settled = await Promise.all([
+    a.get<{ world: { plots: number[]; rev: number } }>('state', (m) => m.world.rev >= garden.world.rev),
+    b.get<{ world: { plots: number[]; rev: number } }>('state', (m) => m.world.rev >= garden.world.rev),
+  ]);
+  // `serverNow` differs per message; the revision and plots must be identical.
+  const same = (w: { rev: number; plots: number[] }) => ({ rev: w.rev, plots: w.plots });
+  expect(same(settled[1]!.world)).toEqual(same(settled[0]!.world));
+  expect(settled[0]!.world.plots[3]).toBe(garden.world.plots[3]);
+  expect((await b.get<{ action: string; index: number }>('effect', (m) => m.action === 'plant')).index).toBe(3);
+
+  // Styling is public and shows up on the home exterior.
+  expect((await a.action('custom', 'style', { kind: 'blue', accessory: 'leaf', roof: 'mint', decor: 'lamp' })).ok).toBe(
+    true,
+  );
+  const painted = await b.get<{ world: { homes: { roof: string; decor: string }[] } }>(
+    'world',
+    (m) => m.world.homes[0]!.roof === 'mint',
+  );
+  expect(painted.world.homes[0]!.decor).toBe('lamp');
+
+  a.send({ type: 'chat', text: '같은 마을에서 안녕 🌱' });
+  const chat = await b.get<{ text: string; id: string }>('chat');
+  expect(chat.text).toBe('같은 마을에서 안녕 🌱');
+  expect(chat.id).toBe(A.id);
+  expect(outside.inbox.some((x) => ['chat', 'world', 'presence', 'effect'].includes(x.type as string))).toBe(false);
+
+  // Focus hides interior coordinates from everyone else.
+  a.move(448, 435);
+  expect((await a.action('focus', 'focus-start')).ok).toBe(true);
+  const busy = await b.get<{ id: string; busy: boolean }>('presence', (m) => m.id === A.id && m.busy);
+  expect(Object.hasOwn(busy, 'x')).toBe(false);
+  expect(Object.hasOwn(busy, 'y')).toBe(false);
+
+  const c = connect(code, '관찰', null);
+  const C: Welcome = await c.get('welcome');
+  const snap = C.peers.find((x) => x.id === A.id)!;
+  expect(snap.busy).toBe(true);
+  expect(Object.hasOwn(snap, 'x')).toBe(false);
+  expect(C.peers.some((x) => Object.hasOwn(x, 'hash') || Object.hasOwn(x, 'token'))).toBe(false);
+  a.send({ type: 'move', x: 123, y: 456, busy: false });
+  expect((await a.action('blocked', 'wave')).ok).toBe(false);
+
+  // Fields the schema does not know are ignored, not fatal.
+  a.send({ type: 'move', x: 123, y: 456, busy: false, extra: 1 });
+  a.send({ type: 'action', id: 'bad', action: 'wave', index: '3' });
+  expect((await a.get<{ id: string; ok: boolean }>('result', (m) => m.id === 'bad')).ok).toBe(false);
+
+  await wait(5100);
+  if (!supplied) {
+    await stop();
+    await start(); // everything below must survive a process restart
+  } else {
+    a.ws.close();
+    await closed(a.ws);
+    await b.get('leave', (m) => m.id === A.id);
+  }
+
+  // The browser's token restores the same house, style, coins, chat and plots.
+  const again = connect(code, '덱코', A.token);
+  const R: Welcome = await again.get('welcome');
+  expect(R.slot).toBe(A.slot);
+  expect(R.token).toBe(A.token);
+  expect(R.self.kind).toBe('blue');
+  expect(R.self.coins >= 10).toBe(true);
+  expect(R.world.plots[3]).toBe(garden.world.plots[3]);
+  expect(R.world.homes[0]!.roof).toBe('mint');
+  expect(R.messages[0]?.text).toBe(chat.text);
+
+  // Coins keep accruing server-side until the session ends on its own.
+  const activeMs = Math.max(0, Date.now() - R.self.focusStarted);
+  if (!supplied && activeMs < 20_200) await wait(20_200 - activeMs);
+  expect((await again.action('stop', 'focus-stop')).ok).toBe(true);
+  expect((await again.action('custom', 'style', { roof: 'red' })).ok).toBe(true); // replay of the earlier success
+  again.send({ type: 'sync' });
+  expect((await again.get<{ self: { roof: string } }>('state')).self.roof).toBe('mint');
+
+  if (!supplied) {
+    const mate = connect(code, '민트', B.token);
+    await mate.get('welcome');
+    again.move(481, 603);
+    mate.move(500, 601);
+    const harvesting = await Promise.all([
+      again.action('harvest-a', 'harvest', { index: 3 }),
+      mate.action('harvest-b', 'harvest', { index: 3 }),
+    ]);
+    expect(harvesting.filter((x) => x.ok).length).toBe(1);
+    const winner = harvesting[0]!.ok ? again : mate;
+    expect((await winner.action(harvesting[0]!.ok ? 'harvest-a' : 'harvest-b', 'harvest', { index: 3 })).ok).toBe(true);
+    winner.send({ type: 'sync' });
+    expect(
+      (await winner.get<{ world: { plots: number[] } }>('state', (x) => x.world.plots[3] === 0)).world.plots[3],
+    ).toBe(0);
+
+    again.move(1364, 383);
+    expect((await again.action('buy', 'buy-pot')).ok).toBe(true);
+    again.move(538, 435);
+    expect((await again.action('place', 'place-pot')).ok).toBe(true);
+
+    for (const ws of opened.splice(0)) ws.close();
+    await stop();
+    await start();
+
+    const observer = connect(code, '산책객', null);
+    const F: Welcome = await observer.get('welcome');
+    expect(F.world.homes[0]!.potted).toBe(true);
+    expect(F.world.plots[3]).toBe(0);
+    expect(F.world.homes[0]!.roof).toBe('mint');
+  }
+
+  const left = connect(`${code}b`, '다른 마을', O.token);
+  if (supplied) {
+    left.ws.close(); // O stays open in this mode
+  } else {
+    const other: Welcome = await left.get('welcome');
+    expect(other.world.plots.every((x) => x === 0)).toBe(true);
+  }
+}, 240_000);
+
+afterAll(async () => {
+  await stop();
+  await rm(tmp, { recursive: true, force: true });
+});
