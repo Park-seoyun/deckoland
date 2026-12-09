@@ -25,8 +25,9 @@ const client: Client = {
 };
 scene = new VillageScene(client);
 
+// AUTO picks WebGL when the browser has it and falls back to Canvas otherwise; both render this scene identically.
 new Phaser.Game({
-  type: Phaser.CANVAS,
+  type: Phaser.AUTO,
   parent: 'field',
   backgroundColor: '#9dbe55',
   width: stage.clientWidth,
@@ -59,5 +60,6 @@ if (new URLSearchParams(location.search).has('test')) {
     act: (key) => game.act(key),
     sync: () => game.sync(),
     imageSizes: () => scene?.imageSizes() ?? {},
+    renderer: () => scene?.rendererName() ?? 'none',
   };
 }

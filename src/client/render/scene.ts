@@ -72,6 +72,12 @@ export class VillageScene extends Phaser.Scene {
     for (const [key, url] of Object.entries(IMAGES)) this.load.image(key, url);
   }
 
+  /** Which renderer AUTO settled on: WebGL when available, otherwise Canvas. */
+  rendererName(): 'webgl' | 'canvas' | 'other' {
+    const type = this.game.config.renderType;
+    return type === Phaser.WEBGL ? 'webgl' : type === Phaser.CANVAS ? 'canvas' : 'other';
+  }
+
   /** Source sizes of the loaded images, for checks that every asset really loaded. */
   imageSizes(): Record<string, { w: number; h: number }> {
     const out: Record<string, { w: number; h: number }> = {};

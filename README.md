@@ -49,6 +49,10 @@ tests/e2e/    Playwright 브라우저 테스트
 
 `maps/village.json`을 Tiled에서 열어 편집합니다. 게임이 읽는 레이어와 오브젝트 이름은 `src/shared/map.ts`의 스키마가 정의하고, `tests/unit/map.test.ts`가 검증합니다. 이미지 레이어의 `image` 경로는 Tiled 미리보기용이고, 실제 에셋은 `src/client/render/atlas.ts`가 번들에 포함합니다.
 
+### 렌더러
+
+`Phaser.AUTO`로 웹글(WebGL2)을 먼저 쓰고, WebGL이 없는 환경에서는 Canvas로 물러납니다. 두 경로 모두 `bun run test:e2e`가 검증합니다(WebGL 끈 브라우저로 Canvas 폴백 테스트). 같은 장면을 두 렌더러로 찍으면 스프라이트 외곽선의 필터링 차이(1픽셀, 0.5% 이내)만 다릅니다.
+
 ### 두 빌드 타깃
 
 같은 소스에서 두 결과물이 나옵니다. `dist/`는 해시된 파일과 이미지를 그대로 두는 Worker용 번들이고, `덱코랜드 - 플레이.html`은 스크립트·스타일·이미지를 모두 인라인한 오프라인 혼자 플레이용 단일 파일입니다. `__BUILD_TARGET__` 상수로 오프라인 빌드에서는 공간 접속을 시도하지 않습니다.

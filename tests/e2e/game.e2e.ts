@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { expect, type Page, test } from '@playwright/test';
+import { chromium, expect, type Page, test } from '@playwright/test';
 
 const TERRAIN = { w: 1672, h: 941 };
 
@@ -27,6 +27,8 @@ async function join(page: Page, room: string, name: string): Promise<void> {
 
 test('solo loop: walk, plant, harvest, focus and restyle with real input', async ({ page }, testInfo) => {
   await boot(page, '/?test');
+  // Records whether this run exercised WebGL (AUTO's first choice) or the Canvas fallback.
+  testInfo.annotations.push({ type: 'renderer', description: await page.evaluate(() => window.deckoTest.renderer()) });
   const start = await page.evaluate(() => window.deckoTest.get().p);
   await holdKey(page, 'ArrowRight', 500);
   expect((await page.evaluate(() => window.deckoTest.get().p)).x).toBeGreaterThan(start.x + 20);
@@ -130,4 +132,20 @@ test('single-file build runs offline and refuses to join a space', async ({ page
   await expect(page.locator('#note')).toHaveText('이 파일은 혼자 플레이할 수 있어. 함께 하려면 동봉된 서버를 실행해.');
   expect(await page.evaluate(() => window.deckoTest.get().netStatus)).toBe('solo');
   await page.screenshot({ path: testInfo.outputPath('offline-file.png') });
+});
+
+// Playwright requires the fixtures object to be destructured even when unused.
+// biome-ignore lint/correctness/noEmptyPattern: see above
+test('falls back to the Canvas renderer where WebGL is unavailable', async ({}, testInfo) => {
+  const browser = await chromium.launch({ args: ['--disable-webgl', '--disable-webgl2', '--disable-3d-apis'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await boot(page, '/?test');
+    expect(await page.evaluate(() => window.deckoTest.renderer())).toBe('canvas');
+    await holdKey(page, 'ArrowRight', 300);
+    expect(await page.evaluate(() => window.deckoTest.get().p.x)).toBeGreaterThan(468);
+    await page.screenshot({ path: testInfo.outputPath('canvas-fallback.png') });
+  } finally {
+    await browser.close();
+  }
 });

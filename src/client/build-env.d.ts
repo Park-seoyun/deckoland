@@ -44,6 +44,7 @@ interface DeckoTestHandle {
   sync(): void;
   /** Loaded source image sizes; a failed load shows up as Phaser's 64x64 placeholder. */
   imageSizes(): Record<string, { w: number; h: number }>;
+  renderer(): 'webgl' | 'canvas' | 'other' | 'none';
 }
 
 interface Window {
