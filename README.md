@@ -1,6 +1,12 @@
 # 덱코랜드 · 공유 스페이스 플레이 빌드
 Phaser 3.90.0 + Cloudflare Workers / SQLite-backed Durable Objects. 스페이스 코드를 기준으로 방마다 Durable Object 하나가 작동합니다. 위치·채팅은 WebSocket, 세계 규칙과 소유 항목은 서버가 정산합니다.
 
+## 설계와 개발 지침
+- [게임 설계](docs/GAME-DESIGN.md): 집중·산책·텃밭·꾸미기의 균형
+- [조작·HUD 기준](docs/GAME-UX.md): 입력, 카메라, 화면 검수
+- [멀티플레이 설계](docs/MULTIPLAYER.md): 방, 동기화, 오프라인 정산과 복귀
+- [개발 지침](AGENTS.md): 변경 규칙과 검증 방법
+
 ## 실행
 - 별도의 **덱코랜드 - 플레이.html**은 인터넷 없이 PC 브라우저에서 혼자 플레이하는 파일입니다.
 - 공유 플레이: 이 저장소를 내려받아 **Node 22 이상**에서 `npm ci`, `npm run build`, `npm run dev`를 실행하세요. 표시된 로컬 주소(기본 http://127.0.0.1:8787/)를 브라우저 탭 두 개에 열어 상단 **혼자 → 마을 들어가기**를 선택한 뒤 같은 영문 방 코드와 다른 닉네임으로 접속합니다.
