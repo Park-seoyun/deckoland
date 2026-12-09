@@ -17,6 +17,7 @@ const port = arg('--port') ?? process.env.PORT ?? '8787';
 const host = arg('--host') ?? '127.0.0.1';
 
 let building: Promise<unknown> | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
 async function rebuild(): Promise<void> {
   if (building) return building as Promise<void>;
   building = buildClient({ target: 'web', minify: false })
@@ -57,15 +58,27 @@ const worker = spawn(
     },
   },
 );
-for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => worker.kill(signal));
-worker.on('exit', (code) => {
-  process.exitCode = code ?? 0;
-});
-
-let timer: ReturnType<typeof setTimeout> | null = null;
-watch(root, { recursive: true }, (_event, filename) => {
+const watcher = watch(root, { recursive: true }, (_event, filename) => {
   if (!filename || !/^(src[\\/](client|shared)|maps)[\\/]/.test(filename) || filename.includes('node_modules')) return;
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => void rebuild(), 150);
 });
-console.log(`[dev] watching src/client, src/shared, maps — the browser reload is manual`);
+console.log('[dev] watching src/client, src/shared, maps — the browser reload is manual');
+
+// Wrangler owns Ctrl-C in practice; either way, when it exits this process exits with it
+// (closing the watcher first, since an open fs.watch handle would otherwise keep Bun alive).
+let exiting = false;
+function shutdown(code: number): void {
+  if (exiting) return;
+  exiting = true;
+  watcher.close();
+  if (timer) clearTimeout(timer);
+  process.exit(code);
+}
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    worker.kill(signal);
+    shutdown(130);
+  });
+}
+worker.on('exit', (code) => shutdown(code ?? 0));
