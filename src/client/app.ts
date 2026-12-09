@@ -1,6 +1,8 @@
 // Game state and rules that run in the browser: solo play, plus the client side of a shared space.
 // Rendering reads this object; only `net.ts` talks to the server.
+
 import { COIN_EVERY_MS, COINS_PER_TICK, FOCUS_MS, POT_PRICE, STARTING_COINS } from '../shared/content';
+import { CAST_RANGE, canCast, castLine, type Fishing, reelLine } from '../shared/fishing';
 import {
   actionSpot,
   blockedByObject,
@@ -21,17 +23,27 @@ import {
   tendGround,
   treeObject,
 } from '../shared/gardening';
+import { canSpend, type Pocket, pocketSchema, settlePocket, starterPocket } from '../shared/pocket';
 import type { ChatEntry, Presence, SelfState, WorldState } from '../shared/protocol';
 import { type Point, villageMap } from '../shared/village';
 import { arrival } from '../shared/walkable';
 import { Sound } from './audio';
-import { SCENE_SPOTS } from './render/atlas';
 import { el } from './ui/dom';
-import { clear, plan } from './world';
+import { clear, isWater, plan } from './world';
 
 export type NetStatus = 'solo' | 'connecting' | 'online' | 'reconnecting';
-export type ModalName = 'menu' | 'style' | 'settings' | 'join';
-export type ActionKey = 'focus-start' | 'focus-stop' | 'buy-pot' | 'place-pot' | 'fountain' | 'tend' | 'style' | 'wave';
+export type ModalName = 'menu' | 'style' | 'settings' | 'join' | 'bag' | 'map';
+export type ActionKey =
+  | 'focus-start'
+  | 'focus-stop'
+  | 'buy-pot'
+  | 'place-pot'
+  | 'tend'
+  | 'style'
+  | 'wave'
+  | 'cast'
+  | 'reel'
+  | 'cancel-fishing';
 
 export interface SoloMessage {
   who: string;
@@ -49,9 +61,13 @@ export interface Profile {
   bought: boolean;
   harvest: number;
   fruit: number;
+  fish: number;
+  fishing: Fishing | null;
+  pocket: Pocket;
   ground: GroundState;
   messages: SoloMessage[];
   kind: string;
+  color: string;
   accessory: string;
   roof: string;
   decor: string;
@@ -62,6 +78,7 @@ export interface Profile {
 
 export interface StyleDraft {
   kind: string;
+  color: string;
   accessory: string;
   roof: string;
   decor: string;
@@ -100,9 +117,13 @@ export const defaultProfile = (): Profile => ({
   bought: false,
   harvest: 0,
   fruit: 0,
+  fish: 0,
+  fishing: null,
+  pocket: starterPocket(),
   ground: emptyGround(),
   messages: [],
   kind: 'red',
+  color: '',
   accessory: 'none',
   roof: 'original',
   decor: 'none',
@@ -122,9 +143,16 @@ function readSaved(key: string): Record<string, unknown> {
 
 export class Game {
   state: Profile = (() => {
-    const { ground, plots, ...other } = readSaved(SAVE_KEY);
+    const { ground, plots, pocket, ...other } = readSaved(SAVE_KEY);
     const loaded = groundSchema.safeParse(ground);
-    return { ...defaultProfile(), ...other, ground: loaded.success ? loaded.data : expandLegacyBeds(plots) };
+    const savedPocket = pocketSchema.safeParse(pocket);
+    return {
+      ...defaultProfile(),
+      ...other,
+      fishing: null,
+      pocket: savedPocket.success ? savedPocket.data : starterPocket(),
+      ground: loaded.success ? loaded.data : expandLegacyBeds(plots),
+    };
   })();
   /** The solo profile, parked while online. */
   soloState: Profile = this.state;
@@ -264,7 +292,21 @@ export class Game {
   /** Applies the server's view of my profile. */
   palette(self: SelfState): void {
     this.onlineSelf = self;
-    for (const k of ['coins', 'bought', 'potted', 'kind', 'accessory', 'roof', 'decor', 'harvest', 'fruit'] as const) {
+    for (const k of [
+      'coins',
+      'bought',
+      'potted',
+      'kind',
+      'color',
+      'accessory',
+      'roof',
+      'decor',
+      'harvest',
+      'fruit',
+      'fish',
+      'fishing',
+      'pocket',
+    ] as const) {
       if (self[k] !== undefined) (this.state as unknown as Record<string, unknown>)[k] = self[k];
     }
     this.state.start = self.focusStarted ?? (self.busyUntil ? self.busyUntil - FOCUS_MS : 0);
@@ -358,6 +400,7 @@ export class Game {
 
   /** Walks to a spot, then runs an action. */
   go(goal: Point, action: (() => void) | null = null): boolean {
+    this.cancelFishing();
     if (this.state.start) {
       this.notice('집중을 마치면 나갈 수 있어.');
       return false;
@@ -370,6 +413,7 @@ export class Game {
 
   equip(tool: Tool): void {
     if (this.state.start || this.modal || this.tool === tool) return;
+    if (this.tool === 'rod') this.cancelFishing();
     this.tool = tool;
     this.route = [];
     this.target = null;
@@ -382,6 +426,7 @@ export class Game {
   landHint(): LandAction | null {
     const now = this.worldNow();
     const ground = this.state.ground;
+    if (this.tool === 'rod') return null;
     if (this.tool !== 'hand') return landAction(ground, this.tool, this.aimCell(), now);
     const ahead = this.aimCell();
     let best: LandAction | null = null;
@@ -402,6 +447,15 @@ export class Game {
 
   /** Returns true if the user's tap selected a tool action instead of ordinary walking. */
   tapLand(point: Point): boolean {
+    if (this.tool === 'rod') {
+      if (this.state.fishing) {
+        this.reel();
+        return true;
+      }
+      if (!isWater(point.x, point.y)) return false;
+      this.castAt(point);
+      return true;
+    }
     const ground = this.state.ground;
     const now = this.worldNow();
     const picked = hitObject(ground, point, now);
@@ -448,10 +502,12 @@ export class Game {
       this.notice('여기서 잠깐 쉬어 가.');
       return;
     }
+    if (!canSpend(this.state.pocket, op)) return void this.notice('가방에 필요한 물건이 없어.');
     if (this.netStatus !== 'solo') return void this.locationAction('tend', { op, index });
     const text = tendGround(this.state.ground, this.p, op, index, this.worldNow());
     if (!text) return void this.notice(op === 'fruit' ? '과일이 다시 자라는 중이야.' : '이 자리는 이미 달라졌어.');
     this.state.ground = { ...this.state.ground };
+    settlePocket(this.state.pocket, op);
     if (op === 'fruit') this.state.fruit++;
     if (op === 'reap') this.state.harvest++;
     this.tended(op, index);
@@ -466,10 +522,76 @@ export class Game {
     this.sound.beep(op === 'reap' || op === 'fruit' ? 570 : 330, 0.06);
   }
 
+  fishTarget(): Point | null {
+    for (const d of [21, 36, 51, 70, 88]) {
+      const p = { x: this.p.x + this.heading.x * d, y: this.p.y + this.heading.y * d };
+      if (canCast(this.p, p)) return p;
+    }
+    return null;
+  }
+
+  castAt(spot: Point): void {
+    if (this.state.start || this.modal || this.state.fishing) return;
+    if (!canCast(this.p, spot)) {
+      let closest: Point | null = null;
+      let best = Infinity;
+      for (const r of [22, 45, CAST_RANGE - 7])
+        for (let i = 0; i < 16; i++) {
+          const a = (i * Math.PI) / 8;
+          const stand = { x: spot.x + Math.cos(a) * r, y: spot.y + Math.sin(a) * r };
+          const d = this.distanceTo(stand);
+          if (d < best && this.isClear(stand.x, stand.y) && canCast(stand, spot)) {
+            closest = stand;
+            best = d;
+          }
+        }
+      if (closest)
+        this.go(closest, () => {
+          if (canCast(this.p, spot)) this.castAt(spot);
+        });
+      else this.notice('해안 가까운 물에 던져 봐.');
+      return;
+    }
+    this.route = [];
+    this.target = null;
+    this.vx = this.vy = 0;
+    if (this.netStatus !== 'solo') return void this.locationAction('cast', { ...spot });
+    this.state.fishing = castLine(this.p, spot, this.worldNow());
+    this.notice('입질을 기다려.');
+  }
+
+  reel(): void {
+    const line = this.state.fishing;
+    if (!line) return;
+    if (this.netStatus !== 'solo') return void this.locationAction('reel');
+    this.state.fishing = null;
+    if (reelLine(this.p, line, this.worldNow())) {
+      this.state.fish++;
+      this.burst(line.x, line.y, 'bloom');
+      this.notice('물고기를 잡았어.');
+      this.save();
+    } else this.notice('물고기를 놓쳤어.');
+  }
+
+  cancelFishing(): void {
+    if (!this.state.fishing) return;
+    if (this.netStatus === 'online') this.locationAction('cancel-fishing');
+    this.state.fishing = null;
+  }
+
   /** Explicit destinations (such as the focus button) do not use the equipped tool. */
   act(key?: string | null): void {
     this.sync();
     if (key === undefined && !this.state.start) {
+      if (this.tool === 'rod') {
+        if (this.state.fishing) this.reel();
+        else {
+          const target = this.fishTarget();
+          if (target) this.castAt(target);
+          else this.notice('물을 바라보고 던져 봐.');
+        }
+        return;
+      }
       const hint = this.landHint();
       if (hint) return void this.tend(hint);
       if (this.tool !== 'hand') {
@@ -487,7 +609,6 @@ export class Game {
       if (key === 'home') return void this.locationAction('focus-start');
       if (key === 'shop') return void this.locationAction('buy-pot');
       if (key === 'pot') return void this.locationAction('place-pot');
-      if (key === 'fount') return void this.locationAction('fountain');
     }
     if (this.state.start) {
       this.state.start = 0;
@@ -496,6 +617,7 @@ export class Game {
       this.publish(true);
       this.notice('집중을 마쳤어.');
     } else if (key === 'home') {
+      this.cancelFishing();
       this.p = arrival(this.places.home!);
       this.state.start = Date.now();
       this.state.paid = 0;
@@ -522,11 +644,7 @@ export class Game {
       this.notice('집 앞에 화분을 놓았어!');
     } else if (key === 'plaza') this.toggleChat();
     else if (key === 'mail') this.notice('우체통은 비어 있어. 광장에 나가서 인사해 볼까?');
-    else if (key === 'fount') {
-      this.burst(SCENE_SPOTS.fountainMist.x, SCENE_SPOTS.fountainMist.y, 'water');
-      this.sound.beep(410, 0.1);
-      this.notice('분수 물소리가 시원하다.');
-    } else this.notice('근처에 할 수 있는 일이 없어.');
+    else this.notice('근처에 할 수 있는 일이 없어.');
   }
 
   toggleChat(): void {

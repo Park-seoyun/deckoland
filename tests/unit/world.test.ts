@@ -1,7 +1,8 @@
 // The original Tiled-map boundaries and the additional painted scenery footprints.
 import { describe, expect, test } from 'bun:test';
 import { clear, isWater, plan, riverBounds, visibleLine } from '../../src/client/world';
-import { scenery } from '../../src/shared/scenery';
+import { houseFootprint, onIsland } from '../../src/shared/island';
+import { brushesShrub, scenery } from '../../src/shared/scenery';
 import { villageMap } from '../../src/shared/village';
 import { arrival } from '../../src/shared/walkable';
 import * as legacy from './legacy-reference';
@@ -17,16 +18,16 @@ function seeded(seed: number): () => number {
 describe('walking rules over the Tiled map', () => {
   const { x: xmin, w: boundsWidth, h: boundsHeight } = villageMap.bounds;
 
-  test('map bounds are the prototype world', () => {
+  test('expands the north and south without changing the horizontal coordinate system', () => {
     expect(xmin).toBe(legacy.XMIN);
     expect(villageMap.width).toBe(legacy.W);
-    expect(villageMap.height).toBe(legacy.H);
+    expect(villageMap.bounds.y).toBeLessThan(-400);
     expect(boundsWidth).toBe(legacy.W - legacy.XMIN);
-    expect(boundsHeight).toBe(legacy.H);
+    expect(boundsHeight).toBeGreaterThan(legacy.H * 2);
   });
 
   test('river edges interpolate identically to the sampled banks', () => {
-    // 0..H is the whole walkable range; the prototype extrapolates below y = 0, which `clear` never reaches.
+    // The extension keeps saved cells and the original river crossing aligned.
     for (let y = 0; y <= legacy.H; y += 0.25) {
       const [l, r] = riverBounds(y);
       const [L, R] = legacy.riverBounds(y);
@@ -42,7 +43,8 @@ describe('walking rules over the Tiled map', () => {
     for (let i = 0; i < 20000; i++) samples.push([xmin + random() * boundsWidth, random() * legacy.H]);
     let walkable = 0;
     for (const [x, y] of samples) {
-      if (x < 1051 || x > 1059 || y < 493 || y > 534) expect(isWater(x, y)).toBe(legacy.isWater(x, y));
+      if (!onIsland(x, y)) expect(isWater(x, y)).toBe(true);
+      else if (x < 1051 || x > 1059 || y < 493 || y > 534) expect(isWater(x, y)).toBe(legacy.isWater(x, y));
       if (clear(x, y)) walkable++;
     }
     expect(walkable).toBeGreaterThan(samples.length * 0.6);
@@ -69,7 +71,9 @@ describe('walking rules over the Tiled map', () => {
     for (const spot of [
       villageMap.places.farm!,
       villageMap.places.picnic!,
-      villageMap.places.fount!,
+      villageMap.places.north!,
+      villageMap.places.south!,
+      villageMap.places.pond!,
       villageMap.places.plaza!,
     ]) {
       const goal = arrival(spot);
@@ -81,10 +85,16 @@ describe('walking rules over the Tiled map', () => {
     }
   });
 
-  test('bushes block their footprint but can be approached on open ground', () => {
+  test('bushes admit walkers into the rustling fringe but protect their stems', () => {
     for (const name of ['village-shrub-path', 'village-shrub-farm', 'river-east-shrub']) {
       const prop = scenery.find((s) => s.name === name)!;
       expect(clear(prop.x, prop.y)).toBe(false);
+      expect(
+        [0.7, -0.7].some((dx) => {
+          const x = prop.x + dx * prop.rx;
+          return clear(x, prop.y) && brushesShrub(x, prop.y);
+        }),
+      ).toBe(true);
       const route = plan(villageMap.homes[0]!.door, prop);
       expect(route.length).toBeGreaterThan(0);
       expect(route.every((p) => clear(p.x, p.y))).toBe(true);
@@ -97,7 +107,7 @@ describe('walking rules over the Tiled map', () => {
   });
 
   test('an unreachable goal still routes to the nearest open ground', () => {
-    const block = villageMap.blocks[0]!;
+    const block = houseFootprint(villageMap.homes[0]!.door);
     const route = plan(villageMap.homes[0]!.door, { x: block.x + block.w / 2, y: block.y + block.h / 2 });
     expect(route.length).toBeGreaterThan(0);
     const last = route.at(-1)!;

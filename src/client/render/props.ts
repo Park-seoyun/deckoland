@@ -1,7 +1,8 @@
 // The 2D overlay above the Phaser canvas: name tags and particle bursts.
 import { type Point, villageMap } from '../../shared/village';
 import type { Game } from '../app';
-import { SPRITES } from './atlas';
+import type { ActorArt } from './actor-art';
+import { frameFor, SPRITES } from './atlas';
 
 export interface View {
   vw: number;
@@ -12,21 +13,15 @@ export interface View {
   quiet: boolean;
 }
 
-type SourceImages = Record<string, CanvasImageSource & { width: number; height: number }>;
-
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export class PropsPainter {
   private c: CanvasRenderingContext2D | null = null;
-  private images: SourceImages = {};
+  private art: ActorArt | null = null;
   private landscape: ((canvas: HTMLCanvasElement) => void) | null = null;
 
   setContext(context: CanvasRenderingContext2D): void {
     this.c = context;
-  }
-
-  setImages(images: SourceImages): void {
-    this.images = images;
   }
 
   private rr(x: number, y: number, w: number, h: number, r: number, color: string): void {
@@ -149,11 +144,14 @@ export class PropsPainter {
     this.landscape?.(canvas);
   }
 
-  /** Draws a Decko portrait on the wardrobe canvas. */
-  portrait(canvas: HTMLCanvasElement, kind: string, hat: string): void {
-    const sprite = SPRITES[kind];
-    const image = sprite && this.images[sprite.image];
-    if (!sprite || !image) return;
+  setAvatarArt(art: ActorArt): void {
+    this.art = art;
+  }
+
+  /** Draws the same chosen shape and dye as the world sprite. */
+  portrait(canvas: HTMLCanvasElement, kind: string, hat: string, color = ''): void {
+    const key = frameFor(kind);
+    const sprite = SPRITES[key]!;
     const previous = this.c;
     this.c = canvas.getContext('2d');
     const c = this.c!;
@@ -162,7 +160,7 @@ export class PropsPainter {
     const h = (w * sprite.h) / sprite.w;
     const x = (canvas.width - w) / 2;
     const y = (canvas.height - h) * 0.6;
-    c.drawImage(image, sprite.x, sprite.y, sprite.w, sprite.h, x, y, w, h);
+    this.art?.portrait(c, key, color, x, y, w, h);
     this.accessory(x + w * 0.48, y + 10, hat, canvas.width / 80);
     this.c = previous;
   }
@@ -179,14 +177,49 @@ export class PropsPainter {
       const i = home.slot;
       const peer = [...game.peers.values()].find((m) => m.slot === i);
       const mine = i === game.slot;
+      const tip = { x: home.door.x - 29, y: home.door.y - 156 };
       const publicHome = game.worldState?.homes?.find((m) => m && m.slot === i);
       const ownerName = peer?.name ?? publicHome?.name ?? '덱코';
-      if (!mine && (peer?.busy || publicHome?.busy)) this.tag(`${ownerName} · 집중 중`, home.tag.x, home.tag.y);
+      if (!mine && (peer?.busy || publicHome?.busy)) this.tag(`${ownerName} · 집중 중`, tip.x, tip.y);
       else if (!mine && (peer || publicHome) && distance(game.p, home.door) < 280)
-        this.tag(`${ownerName}의 집`, home.tag.x, home.tag.y);
+        this.tag(`${ownerName}의 집`, tip.x, tip.y);
     }
 
     if (game.owner && game.waveEnds > game.t) this.tag('안녕!', game.p.x, game.p.y - 65);
+
+    if (!game.state.start && game.tool === 'rod') {
+      const line = game.state.fishing;
+      const direction = line ? Math.sign(line.x - game.p.x) || 1 : Math.sign(game.heading.x) || 1;
+      const hand = { x: game.p.x + 15 * direction, y: game.p.y - 12 };
+      const tip = { x: hand.x + 23 * direction, y: hand.y - 24 };
+      c.beginPath();
+      c.moveTo(hand.x, hand.y);
+      c.quadraticCurveTo(hand.x + 7 * direction, hand.y - 20, tip.x, tip.y);
+      c.lineWidth = 2.8;
+      c.strokeStyle = '#493e2e';
+      c.stroke();
+      if (line) {
+        const now = game.worldNow();
+        const bite = now >= line.biteAt && now <= line.until;
+        const bob = bite && !view.quiet ? Math.sin(game.t * 25) * 2.5 : 0;
+        c.beginPath();
+        c.moveTo(tip.x, tip.y);
+        c.quadraticCurveTo((tip.x + line.x) / 2, (tip.y + line.y) / 2 + 8, line.x, line.y + bob);
+        c.lineWidth = 1.15;
+        c.strokeStyle = '#f9f0d5bf';
+        c.stroke();
+        this.ell(line.x, line.y + bob, 4, 3, '#fff4cf');
+        this.ell(line.x, line.y + bob + 1.5, 4, 2.1, '#b65242');
+        if (bite) {
+          const r = view.quiet ? 13 : 9 + Math.sin(game.t * 12) ** 2 * 10;
+          c.strokeStyle = '#fff5d1';
+          c.lineWidth = 1.8;
+          c.beginPath();
+          c.ellipse(line.x, line.y, r, r * 0.54, 0, 0, Math.PI * 2);
+          c.stroke();
+        }
+      }
+    }
 
     if (game.target) {
       const g = game.route.at(-1) ?? game.target.goal;

@@ -239,7 +239,7 @@ export function compileVillageMap(map: z.infer<typeof tiledMapSchema>): VillageM
       .map(asRect),
     roots: collision
       .filter(isRectObject)
-      .filter((o) => o.ellipse && !/^root-(?:1|2|5|10|11|13|14)$/.test(o.name))
+      .filter((o) => o.ellipse && !/^root-(?:1|2|5|10|11|13|14|18)$/.test(o.name))
       .map((o) => ({ x: o.x + o.width / 2, y: o.y + o.height / 2, r: o.width / 2 })),
     fronts: layerObjects(map, 'depth')
       .filter((o) => o.name !== 'front-1')

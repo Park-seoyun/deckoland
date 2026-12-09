@@ -1,0 +1,29 @@
+import { z } from 'zod';
+import type { Point } from './map';
+import { clear, isWater } from './walkable';
+
+export const CAST_RANGE = 90;
+export const BITE_WAIT = 1900;
+export const BITE_WINDOW = 2100;
+export const fishingSchema = z.object({ x: z.number(), y: z.number(), biteAt: z.number(), until: z.number() });
+export type Fishing = z.infer<typeof fishingSchema>;
+
+export function canCast(from: Point, to: Point): boolean {
+  return (
+    Number.isFinite(to.x) &&
+    Number.isFinite(to.y) &&
+    clear(from.x, from.y) &&
+    isWater(to.x, to.y) &&
+    Math.hypot(from.x - to.x, from.y - to.y) <= CAST_RANGE
+  );
+}
+
+export function castLine(from: Point, to: Point, now: number): Fishing | null {
+  if (!canCast(from, to)) return null;
+  const biteAt = now + BITE_WAIT + Math.round(Math.abs(to.x * 3 + to.y * 7) % 650);
+  return { x: to.x, y: to.y, biteAt, until: biteAt + BITE_WINDOW };
+}
+
+export function reelLine(from: Point, line: Fishing, now: number): boolean {
+  return canCast(from, line) && now >= line.biteAt && now <= line.until;
+}

@@ -1,4 +1,5 @@
 // DOM HUD: buttons, drawer panels, chat, toasts and the throttled status readout.
+import { avatarColor } from '../../shared/avatar';
 import { FOCUS_MS } from '../../shared/content';
 import type { Tool } from '../../shared/gardening';
 import type { Game, ModalName, Profile } from '../app';
@@ -8,6 +9,7 @@ import type { Sky } from '../render/weather';
 import { arrival, inviteCode, inviteLink, newRoom } from './arrival';
 import { buttonEl, canvasEl, el, inputEl, selectEl } from './dom';
 import { Input } from './input';
+import { mapClick, paintMap } from './island-map';
 
 /** Action-button copy per spot. */
 const ACTION_LABELS: Record<string, string> = {
@@ -16,7 +18,6 @@ const ACTION_LABELS: Record<string, string> = {
   plaza: '대화 열기',
   pot: '화분 놓기',
   mail: '우체통 열기',
-  fount: '분수 보기',
 };
 
 const TOOL_LABEL: Record<Tool, string> = {
@@ -26,6 +27,7 @@ const TOOL_LABEL: Record<Tool, string> = {
   tree: '묘목',
   bench: '벤치',
   mat: '돗자리',
+  rod: '낚싯대',
 };
 const WEATHER_LABEL: Record<string, string> = { clear: '맑음', rain: '비', snow: '눈' };
 const clockFormat = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -44,29 +46,33 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   let input: Input;
   let backToMenu = false;
   const drawer = document.querySelector<HTMLDialogElement>('#drawer')!;
-  const tools = el('tools');
-  const toolToggle = buttonEl('toolToggle');
-
-  function closeTools(): boolean {
-    if (tools.hidden) return false;
-    tools.hidden = true;
-    toolToggle.setAttribute('aria-expanded', 'false');
-    if (tools.contains(document.activeElement)) focusCanvas();
-    return true;
-  }
-
-  function toggleTools(): void {
-    if (closeTools() || game.modal || game.arriving || game.state.start) return;
-    if (game.friendChat) toggleChat();
-    tools.hidden = false;
-    toolToggle.setAttribute('aria-expanded', 'true');
-    toolButtons.find((b) => b.dataset.tool === game.tool)?.focus();
-  }
-
   function equip(tool: Tool): void {
+    if (game.modal === 'bag') closePanel();
     game.equip(tool);
-    closeTools();
     focusCanvas();
+  }
+
+  function drawBag(): void {
+    const { pocket, harvest, fruit, fish } = game.state;
+    for (const [id, count] of Object.entries({
+      bagSaplings: pocket.saplings,
+      bagBenches: pocket.benches,
+      bagMats: pocket.mats,
+      bagSeeds: pocket.seeds,
+      bagCrops: harvest,
+      bagFruit: fruit,
+      bagFish: fish,
+    })) {
+      const value = el(id);
+      if (value.textContent !== String(count)) value.textContent = String(count);
+    }
+  }
+
+  function drawJoinShapes(): void {
+    for (const option of document.querySelectorAll<HTMLInputElement>('[name="join-kind"]')) {
+      const portrait = option.parentElement?.querySelector('canvas');
+      if (portrait) painter.portrait(portrait, option.value, 'none', inputEl('joinColor').value);
+    }
   }
 
   function drawLog(): void {
@@ -98,23 +104,28 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
 
   function openPanel(name: ModalName): void {
     input.clear();
+    game.cancelFishing();
     game.route = [];
     game.target = null;
-    closeTools();
     if (game.friendChat) toggleChat();
     backToMenu = name !== 'menu' && (backToMenu || game.modal === 'menu');
     game.modal = name;
+    drawer.setAttribute('aria-label', name === 'map' ? '섬 지도' : name === 'bag' ? '가방' : '마을 메뉴');
     buttonEl('menuBack').hidden = !backToMenu;
     for (const p of document.querySelectorAll<HTMLElement>('[data-panel]')) p.hidden = p.dataset.panel !== name;
+    if (name === 'bag') drawBag();
+    if (name === 'map') paintMap(canvasEl('fullMap'), game, true);
     if (name === 'style') {
       game.draft = {
         kind: game.state.kind,
+        color: avatarColor(game.state.color, game.state.kind),
         accessory: game.state.accessory,
         roof: game.state.roof,
         decor: game.state.decor,
       };
-      for (const [k, v] of Object.entries(game.draft)) selectEl(k).value = v;
-      painter.portrait(canvasEl('portrait'), game.draft.kind, game.draft.accessory);
+      for (const k of ['kind', 'accessory', 'roof', 'decor'] as const) selectEl(k).value = game.draft[k];
+      inputEl('avatarColor').value = game.draft.color;
+      painter.portrait(canvasEl('portrait'), game.draft.kind, game.draft.accessory, game.draft.color);
     }
     if (name === 'join') {
       buttonEl('leaveSpace').hidden = game.netStatus === 'solo';
@@ -129,10 +140,8 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       const options = [...document.querySelectorAll<HTMLInputElement>('[name="join-kind"]')];
       const selected = options.find((option) => option.value === game.state.kind) ?? options[0];
       if (selected) selected.checked = true;
-      for (const option of options) {
-        const portrait = option.parentElement?.querySelector('canvas');
-        if (portrait) painter.portrait(portrait, option.value, 'none');
-      }
+      inputEl('joinColor').value = avatarColor(game.state.color, game.state.kind);
+      drawJoinShapes();
     }
     if (name === 'settings') {
       for (const k of ['weather', 'time'] as const) selectEl(`set-${k}`).value = game.state[k];
@@ -146,18 +155,14 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   const toggleChat = (): void => {
     game.toggleChat();
     if (game.friendChat) {
-      closeTools();
       drawLog();
     } else focusCanvas();
   };
 
-  input = new Input(game, { act, equip, openPanel, closePanel, toggleChat, toggleTools, closeTools });
+  input = new Input(game, { act, equip, openPanel, closePanel, toggleChat });
   drawer.addEventListener('cancel', (e) => {
     e.preventDefault();
     closePanel();
-  });
-  el('stage').addEventListener('pointerdown', (e) => {
-    if (e.target instanceof Element && !e.target.closest('.tool-control')) closeTools();
   });
   const hooks: NetHooks = {
     drawLog,
@@ -187,7 +192,15 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       game.go(game.places[b.dataset.go!]!);
     });
   for (const b of toolButtons) b.addEventListener('click', () => equip(b.dataset.tool as Tool));
-  toolToggle.onclick = toggleTools;
+  buttonEl('bagButton').onclick = () => openPanel('bag');
+  buttonEl('mapButton').onclick = () => openPanel('map');
+  canvasEl('fullMap').onclick = (e) => {
+    const goal = mapClick(canvasEl('fullMap'), e);
+    if (!game.isClear(goal.x, goal.y)) return;
+    closePanel();
+    game.go(goal);
+  };
+  inputEl('joinColor').oninput = drawJoinShapes;
   buttonEl('menuToggle').onclick = () => openPanel('menu');
   buttonEl('menuBack').onclick = () => openPanel('menu');
   buttonEl('focus').onclick = act;
@@ -206,9 +219,14 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     selectEl(k).onchange = () => {
       if (!game.draft) return;
       game.draft[k] = selectEl(k).value;
-      painter.portrait(canvasEl('portrait'), game.draft.kind, game.draft.accessory);
+      painter.portrait(canvasEl('portrait'), game.draft.kind, game.draft.accessory, game.draft.color);
     };
   }
+  inputEl('avatarColor').oninput = () => {
+    if (!game.draft) return;
+    game.draft.color = inputEl('avatarColor').value;
+    painter.portrait(canvasEl('portrait'), game.draft.kind, game.draft.accessory, game.draft.color);
+  };
   buttonEl('saveStyle').onclick = () => {
     if (!game.draft) return;
     if (game.owner) {
@@ -273,7 +291,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     e.preventDefault();
     const room = inviteCode(inputEl('room').value);
     const name = inputEl('nickname').value.trim();
-    if (room && name) connect(game, room, name, hooks, { kind: joinKind() });
+    if (room && name) connect(game, room, name, hooks, { kind: joinKind(), color: inputEl('joinColor').value });
     else el('joinStatus').textContent = '이름과 마을 코드를 확인해 줘.';
   });
   buttonEl('createSpace').onclick = () => {
@@ -281,7 +299,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     if (!name) return inputEl('nickname').focus();
     const room = newRoom();
     inputEl('room').value = room;
-    connect(game, room, name, hooks, { kind: joinKind(), create: true });
+    connect(game, room, name, hooks, { kind: joinKind(), color: inputEl('joinColor').value, create: true });
   };
   buttonEl('copyInvite').onclick = async () => {
     if (!game.owner) return;
@@ -314,22 +332,37 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       ? Math.max(0, (game.onlineSelf?.busyUntil ?? game.state.start + FOCUS_MS) - game.worldNow())
       : 0;
     el('wallet').textContent = String(game.state.coins);
-    el('where').textContent = game.places[near ?? '']?.label ?? (game.p.x < 0 ? '과수원' : '강변');
+    const district = game.p.y < 0 ? '북쪽 숲' : game.p.y > 970 ? '남쪽 해안' : game.p.x < 0 ? '과수원' : '강변';
+    el('where').textContent = game.places[near ?? '']?.label ?? district;
     el('weatherLabel').textContent = WEATHER_LABEL[sky.weather] ?? '맑음';
     el('clock').textContent = clockFormat.format(new Date());
 
     const land = !game.state.start ? game.landHint() : null;
-    const label = land?.label ?? (game.tool === 'hand' ? ACTION_LABELS[near ?? ''] : '');
+    const line = game.state.fishing;
+    const now = game.worldNow();
+    const bite = line && now >= line.biteAt && now <= line.until;
+    const hook =
+      game.tool !== 'rod'
+        ? ''
+        : line
+          ? bite
+            ? '입질! 낚아채기'
+            : now > line.until
+              ? '낚싯줄 거두기'
+              : '입질 기다리는 중'
+          : game.fishTarget()
+            ? '낚싯대 던지기'
+            : '';
+    const label = land?.label ?? (game.tool === 'rod' ? hook : game.tool === 'hand' ? ACTION_LABELS[near ?? ''] : '');
     el('actionLabel').textContent = label ?? '';
     el('actionKey').textContent = input.padConnected ? 'A' : 'E';
+    buttonEl('go').classList.toggle('bite', !!bite);
     buttonEl('go').hidden = !label || !!game.state.start || game.friendChat;
-    if (game.state.start) closeTools();
     el('equipped').textContent = TOOL_LABEL[game.tool];
-    toolToggle.setAttribute('aria-label', `도구: ${TOOL_LABEL[game.tool]}`);
     for (const b of toolButtons) b.setAttribute('aria-pressed', String(b.dataset.tool === game.tool));
-    const fruit = el('fruitCount');
-    fruit.hidden = !game.state.fruit;
-    fruit.textContent = `과일 ${game.state.fruit}`;
+    paintMap(canvasEl('miniMap'), game, false);
+    if (game.modal === 'map') paintMap(canvasEl('fullMap'), game, true);
+    if (game.modal === 'bag') drawBag();
 
     buttonEl('wave').hidden =
       !game.owner ||

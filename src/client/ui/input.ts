@@ -6,9 +6,7 @@ import { buttonEl, el } from './dom';
 export interface InputActions {
   act(): void;
   equip(tool: Tool): void;
-  openPanel(name: 'style' | 'menu'): void;
-  toggleTools(): void;
-  closeTools(): boolean;
+  openPanel(name: 'style' | 'menu' | 'bag' | 'map'): void;
   closePanel(): void;
   toggleChat(): void;
 }
@@ -24,6 +22,7 @@ const PHYSICAL: Record<string, string> = {
   KeyE: 'e',
   KeyQ: 'q',
   KeyM: 'm',
+  KeyN: 'n',
 };
 const keyName = (event: KeyboardEvent): string => PHYSICAL[event.code] ?? event.key.toLowerCase();
 
@@ -64,7 +63,7 @@ export class Input {
       if (e.key === 'Escape') {
         if (game.modal) this.actions.closePanel();
         else if (game.friendChat) this.actions.toggleChat();
-        else if (!this.actions.closeTools() && game.tool !== 'hand') game.equip('hand');
+        else if (game.tool !== 'hand') game.equip('hand');
         return;
       }
       const target = e.target as HTMLElement | null;
@@ -80,19 +79,21 @@ export class Input {
       const k = keyName(e);
       if (MOVE_KEYS.includes(k)) {
         e.preventDefault();
-        this.actions.closeTools();
         this.keys.add(k);
         game.route = [];
         game.target = null;
       } else if (k === 'e' && !e.repeat) {
         e.preventDefault();
         this.actions.act();
-      } else if (!e.repeat && !game.state.start && /^[1-6]$/.test(k)) {
+      } else if (!e.repeat && !game.state.start && /^[1-7]$/.test(k)) {
         e.preventDefault();
         this.actions.equip(TOOLS[Number(k) - 1]!);
       } else if (!e.repeat && !game.state.start && k === 'q') {
         e.preventDefault();
-        this.actions.toggleTools();
+        this.actions.openPanel('bag');
+      } else if (!e.repeat && !game.state.start && k === 'n') {
+        e.preventDefault();
+        this.actions.openPanel('map');
       } else if (!e.repeat && !game.state.start && k === 'm') {
         e.preventDefault();
         this.actions.openPanel('menu');
@@ -196,7 +197,7 @@ export class Input {
         game.route = [];
         game.target = null;
       } else if (game.state.start) this.actions.act();
-      else if (!this.actions.closeTools() && game.tool !== 'hand') game.equip('hand');
+      else if (game.tool !== 'hand') game.equip('hand');
     }
     const active = document.activeElement;
     if (game.modal) {

@@ -183,6 +183,73 @@ test('directional steps stay grounded, including at a stop on a HiDPI canvas', a
   }
 });
 
+test('the minimap opens the island map, and shore fishing adds a saved fish to the bag', async ({ page }, testInfo) => {
+  await boot(page, '/?test');
+  await clearDay(page);
+  await expect(page.getByRole('navigation', { name: '도구 슬롯' })).toBeVisible();
+  await page.getByRole('button', { name: '전체 지도 열기' }).click();
+  await expect(page.getByRole('heading', { name: '섬 지도' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('island-map.png') });
+  await page.getByRole('button', { name: '북쪽 숲' }).click();
+  expect((await page.evaluate(() => window.deckoTest.get().p)).y).toBeGreaterThan(0); // No teleport.
+  await page.waitForFunction(() => window.deckoTest.get().p.y < -260 && window.deckoTest.get().route === 0);
+  await page.keyboard.press('n');
+  await page.getByRole('button', { name: '남쪽 해안' }).click();
+  await page.waitForFunction(() => window.deckoTest.get().p.y > 1170 && window.deckoTest.get().route === 0, null, {
+    timeout: 23_000,
+  });
+  await page.getByRole('button', { name: '낚싯대' }).click();
+  // Casting at water out of reach walks to the shore first. The bobber is interactive in the bite window.
+  await tapWorld(page, 510, 1350);
+  await expect(page.locator('#actionLabel')).toHaveText('입질! 낚아채기', { timeout: 9000 });
+  await page.screenshot({ path: testInfo.outputPath('shore-bite.png') });
+  await page.keyboard.press('e');
+  await page.keyboard.press('q');
+  await expect(page.locator('#bagFish')).toHaveText('1');
+  await page.screenshot({ path: testInfo.outputPath('bag.png') });
+  await page.reload();
+  await page.waitForFunction(() => window.deckoTest && document.getElementById('loading')!.hidden);
+  await page.click('#bagButton');
+  await expect(page.locator('#bagFish')).toHaveText('1');
+});
+
+test('shape changes preserve the dye, and dragging a Decko squishes its body without resizing its eyes', async ({
+  page,
+}, testInfo) => {
+  await boot(page, '/?test');
+  await clearDay(page);
+  await openMenuItem(page, '#wardrobe');
+  await page.locator('#avatarColor').fill('#a64caf');
+  await page.selectOption('#kind', 'green');
+  await expect(page.locator('#avatarColor')).toHaveValue('#a64caf');
+  await page.click('#saveStyle');
+  await expect
+    .poll(() => page.evaluate(() => window.deckoTest.get()))
+    .toMatchObject({ kind: 'green', color: '#a64caf' });
+  const before = await page.evaluate(() => {
+    const s = window.deckoTest.get();
+    return {
+      p: s.p,
+      x: (s.p.x - s.cam!.x) * s.scale,
+      y: (s.p.y - 24 - s.cam!.y) * s.scale,
+      actor: window.deckoTest.avatar()!,
+    };
+  });
+  await page.mouse.move(before.x, before.y);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 19, before.y + 16, { steps: 4 });
+  await expect
+    .poll(() => page.evaluate(() => window.deckoTest.avatar()))
+    .toMatchObject({ grabbed: true, faceWidth: before.actor.faceWidth });
+  await expect
+    .poll(() => page.evaluate(() => window.deckoTest.avatar()!.width))
+    .toBeGreaterThan(before.actor.width * 1.05);
+  await page.screenshot({ path: testInfo.outputPath('decko-squish.png') });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => window.deckoTest.avatar()!.width)).toBeCloseTo(before.actor.width, 1);
+  expect((await page.evaluate(() => window.deckoTest.get())).p).toEqual(before.p);
+});
+
 test('hands, hoe and path change the village beyond the old farm and survive a reload', async ({ page }, testInfo) => {
   await boot(page, '/?test');
   await clearDay(page);
@@ -194,15 +261,13 @@ test('hands, hoe and path change the village beyond the old farm and survive a r
 
   await page.keyboard.press('3');
   await expect(page.locator('#equipped')).toHaveText('흙길');
-  await expect(page.locator('#tools')).toBeHidden();
+  await expect(page.locator('#toolBar')).toBeVisible();
   await tapWorld(page, 528, 486);
   await modeAt(528, 486).toBe('path');
   await tapWorld(page, 572, 486);
   await modeAt(572, 486).toBe('path');
-  await page.keyboard.press('q');
-  await expect(page.locator('#tools')).toBeVisible();
   await page.getByRole('button', { name: '괭이' }).click();
-  await expect(page.locator('#tools')).toBeHidden();
+  await expect(page.getByRole('button', { name: '괭이' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#field canvas')).toBeFocused();
   await tapWorld(page, 528, 522);
   await modeAt(528, 522).toBe('soil');
@@ -219,8 +284,9 @@ test('hands, hoe and path change the village beyond the old farm and survive a r
   await modeAt(440, 522).toBe('grass');
   await modeAt(528, 486).toBe('path');
   await modeAt(572, 486).toBe('path');
-  await page.click('#menuToggle');
-  await expect(page.locator('#fruitCount')).toHaveText('과일 1');
+  await page.click('#bagButton');
+  await expect(page.locator('#bagFruit')).toHaveText('1');
+  await expect(page.locator('#bagSeeds')).toHaveText('11');
   await page.click('#closeModal');
   await modeAt(528, 522, 20_000).toBe('ready');
   await page.screenshot({ path: testInfo.outputPath('player-made-path-and-bed.png') });

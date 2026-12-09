@@ -9,7 +9,8 @@ export { clear, isWater, riverBounds } from '../shared/walkable';
 export const GRID = 12;
 const X_MIN = villageMap.bounds.x;
 const WIDTH = villageMap.width;
-const HEIGHT = villageMap.height;
+const Y_MIN = villageMap.bounds.y;
+const HEIGHT = villageMap.bounds.h;
 
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -25,7 +26,10 @@ export function plan(origin: Point, goal: Point, walkable = clear): Point[] {
   const nx = Math.floor((WIDTH - X_MIN) / GRID);
   const ny = Math.floor(HEIGHT / GRID);
   const n = nx * ny;
-  const cell = (i: number): Point => ({ x: X_MIN + ((i % nx) + 0.5) * GRID, y: (Math.floor(i / nx) + 0.5) * GRID });
+  const cell = (i: number): Point => ({
+    x: X_MIN + ((i % nx) + 0.5) * GRID,
+    y: Y_MIN + (Math.floor(i / nx) + 0.5) * GRID,
+  });
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < nx && y < ny;
   const closest = (g: Point): number => {
     let best = -1;

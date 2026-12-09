@@ -20,6 +20,14 @@ export const scenery: readonly Shrub[] = [
   { name: 'orchard-south-shrub', x: -362, y: 828, rx: 70, ry: 24 },
 ];
 
+export function shrubContact(s: Shrub, x: number, y: number): number {
+  return Math.hypot((x - s.x) / (s.rx + 5), (y - s.y) / (s.ry + 9));
+}
+
 export function sceneryBlocked(x: number, y: number): boolean {
-  return scenery.some((s) => ((x - s.x) / s.rx) ** 2 + ((y - s.y) / s.ry) ** 2 < 1);
+  return scenery.some((s) => Math.hypot((x - s.x) / s.rx, (y - s.y) / s.ry) < 0.57);
+}
+
+export function brushesShrub(x: number, y: number): boolean {
+  return scenery.some((s) => shrubContact(s, x, y) < 1);
 }

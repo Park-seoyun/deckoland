@@ -1,4 +1,5 @@
 // Shared geometry: free landscaping is checked against the same scenery and water as walking.
+import { houseFootprint, onIsland, POND } from './island';
 import { inRect } from './map';
 import { sceneryBlocked } from './scenery';
 import { type Point, villageMap } from './village';
@@ -7,8 +8,9 @@ const EDGE = { left: 23, top: 23, right: 23, bottom: 24 };
 const BLOCK_PAD = { left: 8, right: 8, top: 5, bottom: 6 };
 const RIVER_PAD = { left: 5, right: 6 };
 const OUT_OF_RIVER: [number, number] = [785, 977];
-const { x: X_MIN } = villageMap.bounds;
-const { width: WIDTH, height: HEIGHT, river: RIVER } = villageMap;
+const { x: X_MIN, y: Y_MIN, h: HEIGHT } = villageMap.bounds;
+const blocks = [...villageMap.homes.map((h) => houseFootprint(h.door)), villageMap.blocks[3]!];
+const { width: WIDTH, river: RIVER } = villageMap;
 // Reach the full padded east bank at the bridge's landing, rather than leave a narrow water gap.
 export const BRIDGE_LANDING = { ...villageMap.bridge, w: villageMap.bridge.w + 8 };
 
@@ -29,15 +31,22 @@ export function riverBounds(y: number): [number, number] {
 }
 
 export function isWater(x: number, y: number): boolean {
+  if (!onIsland(x, y) || Math.hypot((x - POND.x) / POND.rx, (y - POND.y) / POND.ry) < 1) return true;
   const [left, right] = riverBounds(y);
   return x > left - RIVER_PAD.left && x < right + RIVER_PAD.right && !inRect(BRIDGE_LANDING, x, y);
 }
 
 /** True when a foot position is on walkable ground. */
 export function clear(x: number, y: number): boolean {
-  if (x < X_MIN + EDGE.left || y < EDGE.top || x > WIDTH - EDGE.right || y > HEIGHT - EDGE.bottom || isWater(x, y))
+  if (
+    x < X_MIN + EDGE.left ||
+    y < Y_MIN + EDGE.top ||
+    x > WIDTH - EDGE.right ||
+    y > Y_MIN + HEIGHT - EDGE.bottom ||
+    isWater(x, y)
+  )
     return false;
-  const blocked = villageMap.blocks.some(
+  const blocked = blocks.some(
     (r) =>
       x > r.x - BLOCK_PAD.left &&
       x < r.x + r.w + BLOCK_PAD.right &&

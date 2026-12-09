@@ -25,19 +25,20 @@
         <div id="note" role="status" aria-live="polite"></div>
         <div id="spaceEvent" class="field-note" role="status" aria-live="polite" hidden></div>
         <div id="joystick" aria-hidden="true"><i id="joystickNub"></i></div>
+        <button id="mapButton" type="button" class="mini-map" aria-label="전체 지도 열기" aria-keyshortcuts="N" aria-haspopup="dialog">
+          <canvas id="miniMap" width="216" height="148" aria-hidden="true"></canvas><span>지도</span>
+        </button>
         <div class="tool-control">
-          <nav id="tools" class="tool-palette" aria-label="도구 선택" hidden>
-            <button type="button" data-tool="hand" aria-keyshortcuts="1" aria-pressed="true">맨손<kbd aria-hidden="true">1</kbd></button>
-            <button type="button" data-tool="hoe" aria-keyshortcuts="2" aria-pressed="false">괭이<kbd aria-hidden="true">2</kbd></button>
-            <button type="button" data-tool="path" aria-keyshortcuts="3" aria-pressed="false">흙길<kbd aria-hidden="true">3</kbd></button>
-            <button type="button" data-tool="tree" aria-keyshortcuts="4" aria-pressed="false">묘목<kbd aria-hidden="true">4</kbd></button>
-            <button type="button" data-tool="bench" aria-keyshortcuts="5" aria-pressed="false">벤치<kbd aria-hidden="true">5</kbd></button>
-            <button type="button" data-tool="mat" aria-keyshortcuts="6" aria-pressed="false">돗자리<kbd aria-hidden="true">6</kbd></button>
+          <span id="equipped">맨손</span>
+          <nav id="toolBar" class="tool-bar" aria-label="도구 슬롯">
+            <button type="button" data-tool="hand" aria-label="맨손" aria-keyshortcuts="1" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12V6a1.4 1.4 0 0 1 2.8 0v5-7a1.4 1.4 0 0 1 2.8 0v7-5a1.4 1.4 0 0 1 2.8 0v7-3a1.4 1.4 0 0 1 2.8 0v5a6 6 0 0 1-6 6h-2c-2 0-3-1-4-3l-3-4a1.5 1.5 0 0 1 2.2-2z"/></svg><kbd aria-hidden="true">1</kbd></button>
+            <button type="button" data-tool="hoe" aria-label="괭이" aria-keyshortcuts="2" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4 6 20M14 6l6 4-3 3-5-4"/></svg><kbd aria-hidden="true">2</kbd></button>
+            <button type="button" data-tool="path" aria-label="흙길" aria-keyshortcuts="3" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 12 9-6 9 6-9 6zm0 4 9 5 9-5M8 12h2m4 0h2"/></svg><kbd aria-hidden="true">3</kbd></button>
+            <button type="button" data-tool="rod" aria-label="낚싯대" aria-keyshortcuts="7" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20C8 11 13 7 20 5v10a2 2 0 0 1-4 0m-9 1 2 2"/></svg><kbd aria-hidden="true">7</kbd></button>
+            <button id="bagButton" type="button" aria-label="가방" aria-keyshortcuts="Q" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12l2 11H4zM8 9V6a4 4 0 0 1 8 0v3m-8 6h8"/></svg><kbd aria-hidden="true">Q</kbd></button>
           </nav>
-          <button id="toolToggle" class="world-chip" type="button" aria-expanded="false" aria-controls="tools" aria-keyshortcuts="Q">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9h16v10H4zM8 9V6h8v3M4 13h16M10 13v2h4v-2"/></svg><span id="equipped">맨손</span><kbd aria-hidden="true">Q</kbd>
-          </button>
         </div>
+
         <div class="world-actions">
           <button class="world-chip" id="wave" hidden>인사</button>
           <button id="go" class="world-chip primary-action" hidden><span id="actionLabel"></span><kbd id="actionKey" aria-hidden="true">E</kbd></button>
@@ -71,9 +72,10 @@
             <label for="arrival-name">이름</label>
             <input id="arrival-name" maxlength="24" placeholder="예: 민트" required autocomplete="nickname" />
             <fieldset class="join-avatars">
-              <legend>외형</legend>
+              <legend>형태</legend>
               <div class="avatar-options" id="arrival-avatars"></div>
             </fieldset>
+            <label class="dye-row" for="arrival-color">색상 <input type="color" id="arrival-color" value="#df6351" /></label>
             <button class="hudbtn green">다음</button>
           </form>
           <form class="stack" id="arrival-destination" hidden>
@@ -100,7 +102,7 @@
 
           <div data-panel="menu" hidden>
             <h2>마을 메뉴</h2>
-            <div class="menu-summary"><span id="netState">혼자 플레이</span><span id="spaceCount" hidden></span><span>코인 <b id="wallet">8</b></span><span id="fruitCount" hidden></span></div>
+            <div class="menu-summary"><span id="netState">혼자 플레이</span><span id="spaceCount" hidden></span><span>코인 <b id="wallet">8</b></span></div>
             <nav class="menu-places" aria-label="걸어서 이동">
               <button data-go="home">내 집</button>
               <button data-go="farm">들판</button>
@@ -115,13 +117,41 @@
             </div>
           </div>
 
+          <div data-panel="map" class="map-panel" hidden>
+            <h2>섬 지도</h2>
+            <canvas id="fullMap" width="670" height="460" aria-label="섬 지형과 현재 위치"></canvas>
+            <nav class="menu-places" aria-label="지도에서 걸어서 이동">
+              <button data-go="north">북쪽 숲</button><button data-go="south">남쪽 해안</button>
+              <button data-go="home">내 집</button><button data-go="plaza">광장</button>
+            </nav>
+          </div>
+
+          <div data-panel="bag" hidden>
+            <h2>가방</h2>
+            <div class="bag-items" aria-label="배치할 물건">
+              <button data-tool="tree" type="button" aria-pressed="false">묘목 <b id="bagSaplings">0</b></button>
+              <button data-tool="bench" type="button" aria-pressed="false">벤치 <b id="bagBenches">0</b></button>
+              <button data-tool="mat" type="button" aria-pressed="false">돗자리 <b id="bagMats">0</b></button>
+            </div>
+            <dl class="bag-stock">
+              <div><dt>씨앗</dt><dd id="bagSeeds">0</dd></div>
+              <div><dt>작물</dt><dd id="bagCrops">0</dd></div>
+              <div><dt>과일</dt><dd id="bagFruit">0</dd></div>
+              <div><dt>물고기</dt><dd id="bagFish">0</dd></div>
+            </dl>
+          </div>
+
           <div data-panel="style" hidden>
             <h2>덱코와 내 집 꾸미기</h2>
             <canvas id="portrait" width="160" height="125" aria-label="꾸미기 미리보기"></canvas>
             <div class="selection">
               <label>
-                덱코 색
-                <select id="kind"><option value="red">빨강</option><option value="yellow">노랑</option><option value="blue">파랑</option><option value="green">초록</option></select>
+                형태
+                <select id="kind"><option value="red">둥근형</option><option value="yellow">물결형</option><option value="blue">긴형</option><option value="green">납작형</option></select>
+              </label>
+              <label>
+                색상
+                <input type="color" id="avatarColor" value="#df6351" />
               </label>
               <label>
                 소품
@@ -174,14 +204,15 @@
                 <input id="nickname" required maxlength="24" value="덱코" />
               </label>
               <fieldset class="join-avatars">
-                <legend>외형</legend>
+                <legend>형태</legend>
                 <div class="avatar-options">
-                  <label><input type="radio" name="join-kind" value="red" checked /><canvas width="96" height="66" aria-hidden="true"></canvas>빨강</label>
-                  <label><input type="radio" name="join-kind" value="yellow" /><canvas width="96" height="66" aria-hidden="true"></canvas>노랑</label>
-                  <label><input type="radio" name="join-kind" value="blue" /><canvas width="96" height="66" aria-hidden="true"></canvas>파랑</label>
-                  <label><input type="radio" name="join-kind" value="green" /><canvas width="96" height="66" aria-hidden="true"></canvas>초록</label>
+                  <label><input type="radio" name="join-kind" value="red" checked /><canvas width="96" height="66" aria-hidden="true"></canvas>둥근형</label>
+                  <label><input type="radio" name="join-kind" value="yellow" /><canvas width="96" height="66" aria-hidden="true"></canvas>물결형</label>
+                  <label><input type="radio" name="join-kind" value="blue" /><canvas width="96" height="66" aria-hidden="true"></canvas>긴형</label>
+                  <label><input type="radio" name="join-kind" value="green" /><canvas width="96" height="66" aria-hidden="true"></canvas>납작형</label>
                 </div>
               </fieldset>
+              <label class="dye-row" for="joinColor">색상 <input type="color" id="joinColor" value="#df6351" /></label>
               <button class="hudbtn green">참가</button>
               <button type="button" class="hudbtn" id="createSpace">새 마을 만들기</button>
               </div>

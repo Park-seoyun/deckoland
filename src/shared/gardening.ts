@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { GROW_MS } from './content';
 import { inRect } from './map';
+import { brushesShrub } from './scenery';
 import { type Point, villageMap } from './village';
 import { clear } from './walkable';
 
@@ -9,7 +10,10 @@ export const CELL_W = 44;
 export const CELL_H = 36;
 export const REACH = 70;
 const COLS = 67;
-const ROWS = 26;
+const SOUTH_ROWS = 41;
+const NORTH_ROWS = 14;
+// Existing nonnegative cell IDs still refer to exactly the same world coordinates.
+const NORTH_ID_ROW = 64;
 const X0 = -1254;
 const CLEARED = -1;
 const PATH = -2;
@@ -29,7 +33,7 @@ export const groundSchema = z.object({
   objects: z.record(z.string().regex(/^\d{1,4}$/), objectSchema.nullable()).default({}),
 });
 export type GroundState = z.infer<typeof groundSchema>;
-export const TOOLS = ['hand', 'hoe', 'path', 'tree', 'bench', 'mat'] as const;
+export const TOOLS = ['hand', 'hoe', 'path', 'tree', 'bench', 'mat', 'rod'] as const;
 export type Tool = (typeof TOOLS)[number];
 export type GroundKind = 'grass' | 'weed' | 'path' | 'soil' | 'seed' | 'ready';
 export type GroundOp =
@@ -59,11 +63,14 @@ export const emptyGround = (): GroundState => ({ cells: {}, objects: {} });
 export function cellAt({ x, y }: Point): number {
   const col = Math.floor((x - X0) / CELL_W);
   const row = Math.floor(y / CELL_H);
-  return col < 0 || col >= COLS || row < 0 || row >= ROWS ? -1 : row * COLS + col;
+  if (col < 0 || col >= COLS || row < -NORTH_ROWS || row >= SOUTH_ROWS) return -1;
+  return (row < 0 ? NORTH_ID_ROW - row - 1 : row) * COLS + col;
 }
 
 export function cellCenter(index: number): Point {
-  return { x: X0 + ((index % COLS) + 0.5) * CELL_W, y: (Math.floor(index / COLS) + 0.5) * CELL_H };
+  const encoded = Math.floor(index / COLS);
+  const row = encoded >= NORTH_ID_ROW ? NORTH_ID_ROW - encoded - 1 : encoded;
+  return { x: X0 + ((index % COLS) + 0.5) * CELL_W, y: (row + 0.5) * CELL_H };
 }
 
 // Keep the bridge and its approaches clear; other public meadows can be tended.
@@ -77,15 +84,17 @@ function workable(p: Point): boolean {
     )
   )
     return false;
-  return clear(p.x, p.y);
+  return !brushesShrub(p.x, p.y) && clear(p.x, p.y);
 }
 
 const editable = new Set<number>();
-for (let i = 0; i < COLS * ROWS; i++) {
-  const { x, y } = cellCenter(i);
-  if (workable({ x, y }) && [-1, 1].every((a) => [-1, 1].every((b) => workable({ x: x + a * 20, y: y + b * 15 }))))
-    editable.add(i);
-}
+for (let row = -NORTH_ROWS; row < SOUTH_ROWS; row++)
+  for (let col = 0; col < COLS; col++) {
+    const i = cellAt({ x: X0 + (col + 0.5) * CELL_W, y: (row + 0.5) * CELL_H });
+    const { x, y } = cellCenter(i);
+    if (workable({ x, y }) && [-1, 1].every((a) => [-1, 1].every((b) => workable({ x: x + a * 20, y: y + b * 15 }))))
+      editable.add(i);
+  }
 
 export function editableCell(index: number): boolean {
   return editable.has(index);
@@ -326,5 +335,11 @@ export function tendGround(state: GroundState, actor: Point, op: unknown, index:
 
 /** Neighbours for joined dirt paths, with no wraparound at the map edges. */
 export function adjoining(index: number): number[] {
-  return [index - COLS, index % COLS < COLS - 1 ? index + 1 : -1, index + COLS, index % COLS ? index - 1 : -1];
+  const { x, y } = cellCenter(index);
+  return [
+    cellAt({ x, y: y - CELL_H }),
+    cellAt({ x: x + CELL_W, y }),
+    cellAt({ x, y: y + CELL_H }),
+    cellAt({ x: x - CELL_W, y }),
+  ];
 }

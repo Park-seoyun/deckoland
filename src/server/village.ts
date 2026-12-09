@@ -2,6 +2,7 @@
 // rule, and relays positions and chat between the sockets joined to it.
 import { DurableObject } from 'cloudflare:workers';
 import { z } from 'zod';
+import { avatarColor } from '../shared/avatar';
 import {
   CHAT_COOLDOWN_MS,
   CHAT_MAX_LENGTH,
@@ -213,10 +214,12 @@ export class VillageSpace extends DurableObject {
       profile = createProfile(generated, space.profiles.length, name);
       if (typeof input.kind === 'string' && PLAYABLE_DECKOS.some((kind) => kind === input.kind))
         profile.kind = input.kind;
+      profile.color = avatarColor(input.color, profile.kind);
       space.profiles.push(profile);
     }
     const expired = profile.busyUntil > 0 && time >= profile.busyUntil;
     const changed = first || profile.name !== name || expired;
+    profile.fishing = null;
     profile.name = name;
     closeFocus(profile, time);
     if (changed) space.rev++;
@@ -344,7 +347,10 @@ export class VillageSpace extends DurableObject {
       const move = moveFields.safeParse(input);
       if (isBusy(profile, time) || !move.success) return;
       const { x: rawX, y: rawY } = move.data;
-      if (!validPosition(rawX, villageMap.bounds.x, villageMap.width) || !validPosition(rawY, 0, villageMap.height))
+      if (
+        !validPosition(rawX, villageMap.bounds.x, villageMap.width) ||
+        !validPosition(rawY, villageMap.bounds.y, villageMap.bounds.y + villageMap.bounds.h)
+      )
         return;
       const x = Math.round(rawX * 10) / 10;
       const y = Math.round(rawY * 10) / 10;

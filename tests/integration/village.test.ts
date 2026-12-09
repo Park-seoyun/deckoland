@@ -100,7 +100,15 @@ interface Welcome extends Inbox {
   id: string;
   token: string;
   peers: { id: string; busy: boolean; x?: number; y?: number; hash?: string; token?: string }[];
-  self: { kind: string; coins: number; focusStarted: number; roof: string };
+  self: {
+    kind: string;
+    color: string;
+    fish: number;
+    pocket: { benches: number };
+    coins: number;
+    focusStarted: number;
+    roof: string;
+  };
   world: { plots: number[]; ground: GroundState; homes: { roof: string; decor: string; potted: boolean }[] };
   messages: { text: string }[];
 }
@@ -133,7 +141,10 @@ function connect(room: string, name: string, token: string | null, kind?: string
     move: (x: number, y: number) => send({ type: 'move', x, y }),
     action(id: string, action: string, extra: Record<string, unknown> = {}) {
       send({ type: 'action', id, action, ...extra });
-      return get<{ id: string; ok: boolean }>('result', (m) => m.id === id);
+      return get<{ id: string; ok: boolean; self: Welcome['self'] & { fishing: { biteAt: number } | null } }>(
+        'result',
+        (m) => m.id === id,
+      );
     },
   };
 }
@@ -230,10 +241,37 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   expect((await b.action('same-tree', 'tend', { op: 'fruit', index: tree })).ok).toBe(false);
   expect(kindAtTrail(O.world.ground)).toBe('grass');
 
+  // Shared fishing pays only the angler, and consumes the cast even if the client repeats the request.
+  a.move(510, 1290);
+  const water = { x: 510, y: 1350 };
+  const cast = await a.action('cast-south', 'cast', water);
+  expect(cast.ok).toBe(true);
+  await wait(Math.max(0, cast.self.fishing!.biteAt - Date.now() + 45));
+  expect((await a.action('reel-south', 'reel')).self.fish).toBe(1);
+  expect((await a.action('reel-south', 'reel')).self.fish).toBe(1);
+  expect((await a.action('reel-again', 'reel')).ok).toBe(false);
+  b.send({ type: 'sync' });
+  expect((await b.get<{ self: Welcome['self'] }>('state')).self.fish).toBe(0);
+
+  // A bench costs only the placer an item, including on newly opened northern ground.
+  a.move(411, -316);
+  const benchCell = cellAt({ x: 440, y: -306 });
+  const placedBench = await a.action('place-in-north', 'tend', { op: 'place-bench', index: benchCell });
+  expect(placedBench.ok).toBe(true);
+  expect(placedBench.self.pocket.benches).toBe(A.self.pocket.benches - 1);
+
   // Styling is public and shows up on the home exterior.
-  expect((await a.action('custom', 'style', { kind: 'blue', accessory: 'leaf', roof: 'mint', decor: 'lamp' })).ok).toBe(
-    true,
-  );
+  expect(
+    (
+      await a.action('custom', 'style', {
+        kind: 'blue',
+        color: '#ab4059',
+        accessory: 'leaf',
+        roof: 'mint',
+        decor: 'lamp',
+      })
+    ).ok,
+  ).toBe(true);
   const painted = await b.get<{ world: { homes: { roof: string; decor: string }[] } }>(
     'world',
     (m) => m.world.homes[0]!.roof === 'mint',
@@ -284,6 +322,10 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   expect(R.slot).toBe(A.slot);
   expect(R.token).toBe(A.token);
   expect(R.self.kind).toBe('blue');
+  expect(R.self.color).toBe('#ab4059');
+  expect(R.self.fish).toBe(1);
+  expect(R.self.pocket.benches).toBe(A.self.pocket.benches - 1);
+  expect(R.world.ground.objects[benchCell]?.kind).toBe('bench');
   expect(R.self.coins >= 10).toBe(true);
   expect(R.world.plots[3]).toBe(garden.world.plots[3]);
   expect(kindAtTrail(R.world.ground)).toBe('path');

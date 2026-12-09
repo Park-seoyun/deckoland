@@ -1,8 +1,11 @@
 // Wire format for the `/village` WebSocket. The server validates every inbound
 // message with these schemas; the client imports the inferred types.
 import { z } from 'zod';
+import { AVATAR_COLOR_PATTERN } from './avatar';
 import { ACTION_ID_PATTERN, PLAYABLE_DECKOS } from './content';
+import type { Fishing } from './fishing';
 import type { GroundState } from './gardening';
+import type { Pocket } from './pocket';
 
 const position = { x: z.number(), y: z.number() };
 
@@ -12,6 +15,7 @@ export const joinSchema = z.object({
   name: z.string(),
   token: z.string().optional(),
   kind: z.enum(PLAYABLE_DECKOS).optional(),
+  color: z.string().regex(AVATAR_COLOR_PATTERN).optional(),
   create: z.boolean().optional(),
 });
 
@@ -22,7 +26,10 @@ export const actionSchema = z.object({
   action: z.string(),
   index: z.unknown().optional(),
   op: z.unknown().optional(),
+  x: z.unknown().optional(),
+  y: z.unknown().optional(),
   kind: z.unknown().optional(),
+  color: z.unknown().optional(),
   accessory: z.unknown().optional(),
   roof: z.unknown().optional(),
   decor: z.unknown().optional(),
@@ -52,9 +59,13 @@ export interface SelfState {
   potted: boolean;
   harvest: number;
   fruit: number;
+  fish: number;
+  pocket: Pocket;
+  fishing: Fishing | null;
   busyUntil: number;
   focusStarted: number;
   kind: string;
+  color: string;
   accessory: string;
   roof: string;
   decor: string;
@@ -83,6 +94,7 @@ export interface Presence {
   name: string;
   slot: number;
   kind: string;
+  color: string;
   busy: boolean;
   accessory: string;
   roof: string;

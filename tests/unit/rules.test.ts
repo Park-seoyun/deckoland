@@ -13,6 +13,7 @@ import {
   worldState,
 } from '../../src/server/rules';
 import { FOCUS_MS, GROW_MS } from '../../src/shared/content';
+import { cellAt, groundKind } from '../../src/shared/gardening';
 import { ACTION_PLACES, HOME_SPOTS, POT_SPOTS } from '../../src/shared/village';
 
 function playerAt(x: number, y: number, coins = 8): { user: User; space: Space } {
@@ -124,16 +125,22 @@ describe('village rules', () => {
 
     const changed = act(user, space, 'style', 1, {
       kind: 'blue',
+      color: '#A6418C',
       accessory: 'flower',
       roof: '#df744d',
       decor: 'lamp',
       bogus: 1,
     });
     expect(changed.publicChanged).toBe(true);
+    expect(presence(user, 1).color).toBe('#a6418c');
+    expect(act(user, space, 'style', 2, { kind: 'green' }).result.ok).toBe(true);
+    expect(selfState(user.profile, 2).color).toBe('#a6418c');
+    act(user, space, 'style', 3, { kind: 'blue' });
     expect(user.profile).toMatchObject({ kind: 'blue', accessory: 'flower', roof: '#df744d', decor: 'lamp' });
 
     const rejected = act(user, space, 'style', 2, {
       kind: 'sparkle',
+      color: 'javascript:123',
       accessory: 'hat',
       roof: 'not valid!',
       decor: '<b>',
@@ -143,9 +150,36 @@ describe('village rules', () => {
     expect(user.profile).toMatchObject({ kind: 'blue', accessory: 'flower', roof: '#df744d', decor: 'lamp' });
   });
 
-  test('waves and the fountain are range-free or range-checked effects', () => {
+  test('fish require nearby water and a single reel during the bite', () => {
+    const { user, space } = playerAt(510, 1290);
+    const water = { x: 510, y: 1350 };
+    expect(act(user, space, 'cast', 1, { x: 510, y: 1285 }).result.ok).toBe(false);
+    expect(act(user, space, 'cast', 2, { x: 510, y: 1550 }).result.ok).toBe(false);
+    expect(act(user, space, 'cast', 3, water).result.ok).toBe(true);
+    expect(act(user, space, 'reel', 400).result.ok).toBe(false);
+    expect(act(user, space, 'cast', 410, water).result.ok).toBe(true);
+    expect(act(user, space, 'reel', user.profile.fishing!.biteAt).result.ok).toBe(true);
+    expect(act(user, space, 'reel', 4000).result.ok).toBe(false);
+    expect(selfState(user.profile, 4000).fish).toBe(1);
+  });
+
+  test('only edits that succeed spend pocket items; lifting a bench puts it back', () => {
+    const { user, space } = playerAt(500, 500);
+    const index = cellAt({ x: 528, y: 522 });
+    const place = { index, op: 'place-bench' };
+    user.profile.pocket.benches = 0;
+    expect(act(user, space, 'tend', 1, place).result.ok).toBe(false);
+    expect(groundKind(space.ground, index, 1)).toBe('grass');
+    user.profile.pocket.benches = 1;
+    expect(act(user, space, 'tend', 2, place).result.ok).toBe(true);
+    expect(user.profile.pocket.benches).toBe(0);
+    expect(act(user, space, 'tend', 3, { index, op: 'lift-bench' }).result.ok).toBe(true);
+    expect(user.profile.pocket.benches).toBe(1);
+  });
+
+  test('waves still work outdoors and the removed fountain cannot be used', () => {
     const { user, space } = playerAt(0, 0);
-    expect(act(user, space, 'fountain', 0).result.message).toBe('분수 가까이 가야 해.');
+    expect(act(user, space, 'fountain', 0).result.ok).toBe(false);
     expect(act(user, space, 'wave', 0)).toMatchObject({ result: { ok: true }, effect: true, publicChanged: false });
     user.player.x = undefined;
     expect(act(user, space, 'wave', 1).result.ok).toBe(false);

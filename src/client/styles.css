@@ -165,8 +165,7 @@ button {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.world-chip kbd,
-.tool-palette kbd {
+.world-chip kbd {
   min-width: 19px;
   padding: 2px 4px;
   border: 1px solid currentcolor;
@@ -196,42 +195,166 @@ button {
 .tool-control {
   position: absolute;
   bottom: var(--edge-bottom);
-  left: var(--edge-left);
-}
-.tool-palette {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 0;
-  width: min(328px, calc(100vw - var(--edge-left) - var(--edge-right)));
+  left: 50%;
+  transform: translateX(-50%);
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
-  border: 1px solid #e8e9dd;
-  border-radius: 12px;
-  padding: 5px;
-  background: var(--paper);
-  box-shadow: var(--shadow);
+  justify-items: center;
+  gap: 4px;
+  pointer-events: none;
 }
-.tool-palette button {
+#equipped {
+  background: #263830e6;
+  color: #fff9e7;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-weight: 720;
+  font-size: 11px;
+}
+.tool-bar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
-  min-height: 44px;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #fff9e9a0;
+  border-radius: 13px;
+  background: #293d34ed;
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+.tool-bar button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  color: #f9f1da;
+  background: #415449;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: transparent;
-  padding: 4px 8px;
-  font-weight: 680;
-  font-size: 13px;
-  white-space: nowrap;
+  width: 48px;
+  min-height: 44px;
+  padding: 0;
 }
-.tool-palette button:hover {
-  background: #e4e8d8;
+.tool-bar button:hover {
+  background: #526756;
 }
-.tool-palette button[aria-pressed="true"] {
-  border-color: #6e826f;
-  background: #d9e0ce;
+.tool-bar button[aria-pressed="true"] {
+  color: #2d4538;
+  background: #f3e6bd;
+  border-color: #fff8e0;
+}
+.tool-bar svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tool-bar kbd {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  font:
+    690 9px / 1 system-ui,
+    sans-serif;
+}
+.mini-map {
+  position: absolute;
+  right: var(--edge-right);
+  bottom: calc(var(--edge-bottom) + 54px);
+  display: grid;
+  justify-items: stretch;
+  overflow: hidden;
+  padding: 3px;
+  border: 1px solid #fffce8b8;
+  border-radius: 10px;
+  background: #263d35ed;
+  box-shadow: var(--shadow);
+  color: #fff8e9;
+  font-size: 10px;
+  font-weight: 720;
+}
+.mini-map canvas {
+  display: block;
+  width: 108px;
+  border-radius: 6px;
+}
+.mini-map span {
+  padding: 2px 0 0;
+}
+.map-panel canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+  cursor: crosshair;
+}
+.map-panel nav {
+  margin-top: 9px;
+}
+.bag-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bag-items button {
+  flex: 1 0 auto;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #ccd3bf;
+  border-radius: 7px;
+  background: #e5e7d9;
+  color: #293b32;
+  font-weight: 670;
+}
+.bag-items button[aria-pressed="true"] {
+  background: #ede0b9;
+  border-color: #857e5b;
+}
+.bag-items b {
+  margin-left: 4px;
+}
+.bag-stock {
+  margin: 15px 0 0;
+}
+.bag-stock > div {
+  border-top: 1px solid #d9ddce;
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 2px;
+}
+.bag-stock dd {
+  margin: 0;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+}
+.dye-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+input[type="color"] {
+  width: 62px;
+  min-height: 44px;
+  padding: 4px;
+  cursor: pointer;
+}
+#go.bite {
+  background: #f3e6bd;
+  color: #263c33;
+}
+@media (max-width: 660px) {
+  .hud .world-actions {
+    bottom: calc(var(--edge-bottom) + 57px);
+  }
+  .mini-map {
+    bottom: calc(var(--edge-bottom) + 109px);
+  }
+  .mini-map canvas {
+    width: 86px;
+  }
+  #stage #note {
+    bottom: calc(var(--edge-bottom) + 118px);
+  }
 }
 .world-actions {
   position: absolute;
@@ -251,7 +374,7 @@ button {
 #note {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--edge-bottom) + 58px);
+  bottom: calc(var(--edge-bottom) + 82px);
   transform: translateX(-50%);
   width: max-content;
   max-width: min(80vw, 420px);
@@ -302,11 +425,8 @@ button {
     display: block;
   }
   .world-chip kbd,
-  .tool-palette kbd {
+  .tool-bar kbd {
     display: none;
-  }
-  .tool-palette button {
-    justify-content: center;
   }
 }
 

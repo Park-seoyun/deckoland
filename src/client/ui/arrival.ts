@@ -1,10 +1,9 @@
+import { avatarColor, SHAPE_NAMES } from '../../shared/avatar';
 import { PLAYABLE_DECKOS, ROOM_PATTERN } from '../../shared/content';
 import type { Game } from '../app';
 import { connect, type NetHooks } from '../net';
 import type { PropsPainter } from '../render/props';
 import { buttonEl, canvasEl, el, inputEl } from './dom';
-
-const NAMES = ['빨강', '노랑', '파랑', '초록'];
 
 export function inviteCode(raw: string): string {
   const value = raw.trim();
@@ -38,6 +37,13 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   const destination = el('arrival-destination');
   const field = inputEl('arrival-name');
   const code = inputEl('arrival-code');
+  const dye = inputEl('arrival-color');
+  dye.oninput = () => {
+    for (const option of options.querySelectorAll<HTMLInputElement>('input')) {
+      const portrait = option.parentElement?.querySelector('canvas');
+      if (portrait) painter.portrait(portrait, option.value, 'none', dye.value);
+    }
+  };
   const status = el('arrival-status');
   let opened = false;
   let busy = false;
@@ -83,7 +89,8 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
     if (busy) return;
     setBusy(true, '마을에 들어가는 중…');
     game.state.kind = selected();
-    connect(game, room, field.value.trim(), networkHooks, { kind: selected(), create });
+    game.state.color = dye.value;
+    connect(game, room, field.value.trim(), networkHooks, { kind: selected(), color: dye.value, create });
   }
 
   ticket.addEventListener('cancel', (event) => event.preventDefault());
@@ -113,6 +120,7 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   };
   buttonEl('arrival-solo').onclick = () => {
     game.state.kind = selected();
+    game.state.color = dye.value;
     finish();
   };
   buttonEl('arrival-new').onclick = () => {
@@ -128,7 +136,8 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
       game.arriving = true;
       painter.arrivalLandscape(canvasEl('arrival-landscape'));
       field.value = game.state.name;
-      for (const [i, kind] of PLAYABLE_DECKOS.entries()) {
+      dye.value = avatarColor(game.state.color, game.state.kind);
+      for (const kind of PLAYABLE_DECKOS) {
         const label = document.createElement('label');
         const radio = document.createElement('input');
         radio.type = 'radio';
@@ -139,9 +148,9 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
         portrait.width = 120;
         portrait.height = 86;
         portrait.setAttribute('aria-hidden', 'true');
-        label.append(radio, portrait, NAMES[i]!);
+        label.append(radio, portrait, SHAPE_NAMES[kind]!);
         options.append(label);
-        painter.portrait(portrait, kind, 'none');
+        painter.portrait(portrait, kind, 'none', dye.value);
       }
       const first = options.querySelector<HTMLInputElement>('input');
       if (first && !options.querySelector(':checked')) first.checked = true;

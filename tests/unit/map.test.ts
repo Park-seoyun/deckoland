@@ -53,7 +53,7 @@ describe('maps/village.json', () => {
   test('exposes the server action anchors from the same place objects', () => {
     expect(ACTION_PLACES.farm).toEqual({ x: 481, y: 603 });
     expect(ACTION_PLACES.shop).toEqual({ x: 1364, y: 383 });
-    expect(ACTION_PLACES.fountain).toEqual({ x: 1327, y: 691 });
+    expect(villageMap.places.fount).toBeUndefined();
     expect(villageMap.places.farm?.label).toBe('내 텃밭');
     expect(villageMap.places.trail?.label).toBe('과수원길');
   });

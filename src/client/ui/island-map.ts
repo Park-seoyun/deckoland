@@ -1,0 +1,90 @@
+import { POND, SHORE } from '../../shared/island';
+import { type Point, villageMap } from '../../shared/village';
+import type { Game } from '../app';
+
+const bounds = villageMap.bounds;
+
+function fit(w: number, h: number) {
+  const scale = Math.min((w - 12) / bounds.w, (h - 12) / bounds.h);
+  return { scale, x: (w - bounds.w * scale) / 2 - bounds.x * scale, y: (h - bounds.h * scale) / 2 - bounds.y * scale };
+}
+
+export function mapClick(canvas: HTMLCanvasElement, event: MouseEvent): Point {
+  const rect = canvas.getBoundingClientRect();
+  const view = fit(canvas.width, canvas.height);
+  return {
+    x: (((event.clientX - rect.left) * canvas.width) / rect.width - view.x) / view.scale,
+    y: (((event.clientY - rect.top) * canvas.height) / rect.height - view.y) / view.scale,
+  };
+}
+
+export function paintMap(canvas: HTMLCanvasElement, game: Game, full: boolean): void {
+  const c = canvas.getContext('2d')!;
+  const { width, height } = canvas;
+  const view = fit(width, height);
+  const at = (p: Point) => ({ x: view.x + p.x * view.scale, y: view.y + p.y * view.scale });
+  const polygon = (points: readonly Point[], color: string) => {
+    c.fillStyle = color;
+    c.beginPath();
+    for (const [i, p] of points.entries()) {
+      const q = at(p);
+      if (i) c.lineTo(q.x, q.y);
+      else c.moveTo(q.x, q.y);
+    }
+    c.closePath();
+    c.fill();
+  };
+  c.fillStyle = '#92b4b8';
+  c.fillRect(0, 0, width, height);
+  polygon(SHORE, '#b6c594');
+  if (full) {
+    c.strokeStyle = '#e4d7b6';
+    c.lineWidth = 3;
+    c.stroke();
+  }
+  c.save();
+  c.clip();
+  polygon(villageMap.river, '#81a9af');
+  c.restore();
+  const pond = at(POND);
+  c.fillStyle = '#81a9af';
+  c.beginPath();
+  c.ellipse(pond.x, pond.y, POND.rx * view.scale, POND.ry * view.scale, 0, 0, Math.PI * 2);
+  c.fill();
+  const bridge = at({ x: villageMap.bridge.x, y: villageMap.bridge.y + villageMap.bridge.h / 2 });
+  c.fillStyle = '#766b53';
+  c.fillRect(bridge.x, bridge.y, villageMap.bridge.w * view.scale, full ? 4 : 2);
+  for (const { door, slot } of villageMap.homes) {
+    const p = at(door);
+    const n = full ? 9 : 4;
+    c.fillStyle = slot === game.slot ? '#f5eed4' : '#647e62';
+    c.fillRect(p.x - n * 0.5, p.y - n, n, n);
+  }
+  if (full) {
+    c.font = '700 19px system-ui';
+    c.textAlign = 'center';
+    c.fillStyle = '#394e42';
+    for (const name of ['north', 'south', 'pond', 'trail', 'plaza']) {
+      const spot = villageMap.places[name]!;
+      const p = at(spot);
+      c.fillText(name === 'trail' ? '과수원' : name === 'plaza' ? '광장' : spot.label, p.x, p.y - 6);
+    }
+  }
+  for (const peer of game.peers.values())
+    if (!peer.busy && peer.x != null && peer.y != null) {
+      const p = at({ x: peer.x, y: peer.y });
+      c.fillStyle = '#456050';
+      c.beginPath();
+      c.arc(p.x, p.y, full ? 4 : 2.6, 0, Math.PI * 2);
+      c.fill();
+    }
+  const me = at(game.p);
+  c.fillStyle = '#314a3f';
+  c.beginPath();
+  c.arc(me.x, me.y, full ? 7 : 4, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = '#fff4d2';
+  c.beginPath();
+  c.arc(me.x, me.y, full ? 3.5 : 2, 0, Math.PI * 2);
+  c.fill();
+}

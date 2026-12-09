@@ -13,7 +13,9 @@ interface DeckoTestSnapshot {
   start: number;
   paid: number;
   fruit: number;
-  harvest: number;
+  fish: number;
+  pocket: import('../shared/pocket').Pocket;
+  fishing: import('../shared/fishing').Fishing | null;
   ground: import('../shared/gardening').GroundState;
   tool: import('../shared/gardening').Tool;
   waterBursts: number;
@@ -21,6 +23,7 @@ interface DeckoTestSnapshot {
   bought: boolean;
   harvest: number;
   kind: string;
+  color: string;
   accessory: string;
   roof: string;
   decor: string;
@@ -47,7 +50,17 @@ interface DeckoTestHandle {
   /** Loaded source image sizes; a failed load shows up as Phaser's 64x64 placeholder. */
   imageSizes(): Record<string, { w: number; h: number }>;
   renderer(): 'webgl' | 'canvas' | 'other' | 'none';
-  avatar(): { view: string; left: boolean; y: number; shadowY: number; depth: number; frame: string } | null;
+  avatar(): {
+    view: string;
+    left: boolean;
+    y: number;
+    shadowY: number;
+    depth: number;
+    frame: string;
+    width: number;
+    faceWidth: number;
+    grabbed: boolean;
+  } | null;
   groundAt(point: { x: number; y: number }): import('../shared/gardening').GroundKind;
   objectAt(point: { x: number; y: number }): import('../shared/gardening').GridObject['kind'] | null;
 }

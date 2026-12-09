@@ -1,10 +1,11 @@
 // The one village map, shared by the client renderer and the server's range checks.
 import rawMap from '../../maps/village.json';
+import { surroundVillage } from './island';
 import { compileVillageMap, type Point, tiledMapSchema } from './map';
 
 export type { Point };
 
-export const villageMap = compileVillageMap(tiledMapSchema.parse(rawMap));
+export const villageMap = surroundVillage(compileVillageMap(tiledMapSchema.parse(rawMap)));
 
 export const PLOT_COUNT = villageMap.plots.length;
 
@@ -24,6 +25,5 @@ function place(name: string): Point {
 export const ACTION_PLACES = {
   farm: place('farm'),
   shop: place('shop'),
-  fountain: place('fount'),
   plaza: place('plaza'),
 };

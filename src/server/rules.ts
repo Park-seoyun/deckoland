@@ -1,5 +1,6 @@
 // Authoritative village rules. Pure functions over the space and profile
 // objects loaded from the Durable Object's SQLite storage.
+import { AVATAR_COLOR_PATTERN, avatarColor } from '../shared/avatar';
 import {
   ACCESSORIES,
   type Accessory,
@@ -12,7 +13,9 @@ import {
   POT_PRICE,
   STARTING_COINS,
 } from '../shared/content';
+import { castLine, type Fishing, reelLine } from '../shared/fishing';
 import { actionSpot, emptyGround, type GroundState, tendGround } from '../shared/gardening';
+import { canSpend, type Pocket, settlePocket, starterPocket } from '../shared/pocket';
 import type { ActionResult, HomeView, Presence, SelfState, WorldState } from '../shared/protocol';
 import { ACTION_PLACES, HOME_SPOTS, PLOT_COUNT, POT_SPOTS, type Point } from '../shared/village';
 import { arrival } from '../shared/walkable';
@@ -28,6 +31,7 @@ export interface Profile {
   slot: number;
   name: string;
   kind: string;
+  color: string;
   accessory: string;
   roof: string;
   decor: string;
@@ -36,6 +40,9 @@ export interface Profile {
   potted: boolean;
   harvest: number;
   fruit: number;
+  fish: number;
+  pocket: Pocket;
+  fishing: Fishing | null;
   focusStarted: number;
   busyUntil: number;
   paid: number;
@@ -68,7 +75,10 @@ export interface ActionInput {
   action: string;
   index?: unknown;
   op?: unknown;
+  x?: unknown;
+  y?: unknown;
   kind?: unknown;
+  color?: unknown;
   accessory?: unknown;
   roof?: unknown;
   decor?: unknown;
@@ -80,6 +90,7 @@ export function createProfile(hash: string, slot: number, name: string): Profile
     slot,
     name,
     kind: 'red',
+    color: '',
     accessory: 'none',
     roof: 'original',
     decor: 'none',
@@ -88,6 +99,9 @@ export function createProfile(hash: string, slot: number, name: string): Profile
     potted: false,
     harvest: 0,
     fruit: 0,
+    fish: 0,
+    pocket: starterPocket(),
+    fishing: null,
     focusStarted: 0,
     busyUntil: 0,
     paid: 0,
@@ -133,9 +147,13 @@ export function selfState(profile: Profile, now: number): SelfState {
     potted: profile.potted,
     harvest: profile.harvest,
     fruit: profile.fruit,
+    fish: profile.fish,
+    fishing: profile.fishing,
+    pocket: profile.pocket,
     busyUntil: busy ? profile.busyUntil : 0,
     focusStarted: busy ? profile.focusStarted : 0,
     kind: profile.kind,
+    color: avatarColor(profile.color, profile.kind),
     accessory: profile.accessory,
     roof: profile.roof,
     decor: profile.decor,
@@ -163,6 +181,7 @@ export function presence(user: User, now: number): Presence {
     name: profile.name,
     slot: profile.slot,
     kind: profile.kind,
+    color: avatarColor(profile.color, profile.kind),
     busy,
     accessory: profile.accessory,
     roof: profile.roof,
@@ -239,7 +258,43 @@ export function applyAction(
     message = '집중을 끝낸 뒤 할 수 있어.';
   } else {
     switch (m.action) {
+      case 'cast': {
+        const { x, y } = user.player;
+        const line =
+          x == null || y == null || typeof m.x !== 'number' || typeof m.y !== 'number'
+            ? null
+            : castLine({ x, y }, { x: m.x, y: m.y }, now);
+        if (!line) {
+          message = '물가에서 낚싯대를 던져야 해.';
+          break;
+        }
+        if (profile.fishing && now <= profile.fishing.until) {
+          message = '이미 낚싯줄을 던졌어.';
+          break;
+        }
+        profile.fishing = line;
+        mark('입질을 기다려.');
+        break;
+      }
+      case 'reel': {
+        const { x, y } = user.player;
+        const line = profile.fishing;
+        profile.fishing = null;
+        if (x != null && y != null && line && reelLine({ x, y }, line, now)) {
+          profile.fish++;
+          mark('물고기를 잡았어.');
+        } else message = '물고기를 놓쳤어.';
+        break;
+      }
+      case 'cancel-fishing':
+        profile.fishing = null;
+        mark('');
+        break;
       case 'tend': {
+        if (typeof m.op !== 'string' || !canSpend(profile.pocket, m.op)) {
+          message = '가방에 필요한 물건이 없어.';
+          break;
+        }
         if ((m.op === 'plant-tree' || m.op === 'place-bench') && typeof m.index === 'number') {
           const at = actionSpot(m.index);
           if (at && occupants.some((p) => Math.hypot(p.x - at.x, p.y - at.y) < 29)) {
@@ -253,6 +308,7 @@ export function applyAction(
           message = '그 자리는 가꿀 수 없거나, 이미 달라졌어.';
           break;
         }
+        settlePocket(profile.pocket, m.op);
         if (m.op === 'fruit') profile.fruit++;
         if (m.op === 'reap') profile.harvest++;
         mark(text, true);
@@ -294,6 +350,7 @@ export function applyAction(
           message = '내 집 앞에서 시작할 수 있어.';
           break;
         }
+        profile.fishing = null;
         profile.focusStarted = now;
         profile.busyUntil = now + FOCUS_MS;
         profile.paid = 0;
@@ -345,15 +402,24 @@ export function applyAction(
         break;
       }
       case 'style': {
-        const before = [profile.kind, profile.accessory, profile.roof, profile.decor];
+        const before = [
+          profile.kind,
+          avatarColor(profile.color, profile.kind),
+          profile.accessory,
+          profile.roof,
+          profile.decor,
+        ];
+        const oldColor = avatarColor(profile.color, profile.kind);
         if (typeof m.kind === 'string' && (DECKO_KINDS as readonly string[]).includes(m.kind))
           profile.kind = m.kind as DeckoKind;
+        profile.color =
+          typeof m.color === 'string' && AVATAR_COLOR_PATTERN.test(m.color) ? m.color.toLowerCase() : oldColor;
         if (typeof m.accessory === 'string' && (ACCESSORIES as readonly string[]).includes(m.accessory)) {
           profile.accessory = m.accessory as Accessory;
         }
         profile.roof = homeOption(m.roof, profile.roof, true);
         profile.decor = homeOption(m.decor, profile.decor);
-        const after = [profile.kind, profile.accessory, profile.roof, profile.decor];
+        const after = [profile.kind, profile.color, profile.accessory, profile.roof, profile.decor];
         const changed = after.some((v, i) => v !== before[i]);
         mark('꾸미기를 저장했어.', changed, changed);
         break;
@@ -361,13 +427,6 @@ export function applyAction(
       case 'wave':
         if (user.player.x == null || !Number.isFinite(user.player.x)) break;
         mark('손을 흔들었어.', false, false, true);
-        break;
-      case 'fountain':
-        if (!inRange(user, ACTION_PLACES.fountain, 125)) {
-          message = '분수 가까이 가야 해.';
-          break;
-        }
-        mark('분수에서 물이 튀었어.', false, false, true);
         break;
     }
   }

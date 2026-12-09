@@ -3,7 +3,6 @@ import { INVITE_PATTERN } from '../shared/content';
 import type { ChatEntry, Presence, SelfState } from '../shared/protocol';
 import type { Point } from '../shared/village';
 import { defaultProfile, type Game, type Peer, TOKEN_KEY } from './app';
-import { SCENE_SPOTS } from './render/atlas';
 import { el } from './ui/dom';
 
 declare const __BUILD_TARGET__: 'web' | 'solo';
@@ -45,7 +44,12 @@ export function connect(
   room: string,
   name: string,
   hooks: NetHooks,
-  { resuming = false, kind, create = false }: { resuming?: boolean; kind?: string; create?: boolean } = {},
+  {
+    resuming = false,
+    kind,
+    color,
+    create = false,
+  }: { resuming?: boolean; kind?: string; color?: string; create?: boolean } = {},
 ): void {
   if (__BUILD_TARGET__ === 'solo') {
     const text = '이 파일은 혼자 플레이할 수 있어. 함께 하려면 동봉된 서버를 실행해.';
@@ -93,7 +97,7 @@ export function connect(
     ws.close();
   }, 9_000);
   ws.onopen = () =>
-    game.send({ type: 'join', room, name, kind, create, token: game.roomTokens[game.tokenKey(room, name)] });
+    game.send({ type: 'join', room, name, kind, color, create, token: game.roomTokens[game.tokenKey(room, name)] });
 
   ws.onmessage = (event) => {
     if (game.socket !== ws) return;
@@ -270,10 +274,6 @@ function onEffect(game: Game, m: EffectMessage): void {
     const peer = game.peers.get(sender);
     if (peer) peer.spoke = { text: '안녕!', until: game.t + 2 };
     if (distance(game.p, { x: m.x!, y: m.y! }) < 250) game.noteEvent(`${who}님이 인사했어.`);
-  }
-  if (action === 'fountain') {
-    game.burst(SCENE_SPOTS.fountainMist.x, SCENE_SPOTS.fountainMist.y, 'water');
-    if (distance(game.p, game.places.fount!) < 210) game.sound.beep(380, 0.06);
   }
   if (action === 'place-pot') game.noteEvent(`${who}님이 집 앞에 화분을 놓았어.`);
 }
