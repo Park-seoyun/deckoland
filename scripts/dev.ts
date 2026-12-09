@@ -39,6 +39,7 @@ const worker = spawn(
     wrangler,
     'dev',
     '--local',
+    '--infer-origin-from-routes=false',
     '--ip',
     host,
     '--port',

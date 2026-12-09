@@ -2,7 +2,7 @@
 // Set DECKO_TEST_ORIGIN to run against an already running server instead of spawning one.
 import { afterAll, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { connect as netConnect } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -11,6 +11,8 @@ import { cellAt, type GroundState, groundKind } from '../../src/shared/gardening
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const tmp = await mkdtemp(path.join(tmpdir(), 'decko-wrangler-'));
+const staticFixture = path.join(tmp, 'assets');
+await mkdir(staticFixture);
 const supplied = process.env.DECKO_TEST_ORIGIN;
 const port = Number(process.env.DECKO_TEST_PORT || 8896);
 const origin = supplied || `http://127.0.0.1:${port}`;
@@ -23,10 +25,14 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function pump(stream: ReadableStream<Uint8Array> | number | undefined, into: string[]): Promise<void> {
   if (!stream || typeof stream === 'number') return;
   const reader = stream.getReader();
+  const decoder = new TextDecoder();
   for (;;) {
     const { value, done } = await reader.read();
-    if (done) return;
-    into.push(String(value));
+    if (done) {
+      into.push(decoder.decode());
+      return;
+    }
+    into.push(decoder.decode(value, { stream: true }));
   }
 }
 const code = randomUUID().replaceAll('-', '');
@@ -41,6 +47,10 @@ async function start(): Promise<void> {
       path.join(root, 'node_modules/wrangler/bin/wrangler.js'),
       'dev',
       '--local',
+      '--infer-origin-from-routes=false',
+      // This suite only talks to the Durable Object. No generated client bundle is needed.
+      '--assets',
+      staticFixture,
       '--ip',
       '127.0.0.1',
       '--port',
