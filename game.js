@@ -335,7 +335,7 @@ function create(){
  
  for(const [i,f] of fronts.entries())artFace(f.path,f.base,'front-'+i);
  bridgeFront=artFace([[809,529],[834,526],[1033,532],[1047,528],[1049,558],[1041,572],[817,573],[808,566]],550,'bridge-front');
- this.game.canvas.tabIndex=0;this.game.canvas.setAttribute('aria-label','덱코 마을. 방향키로 걷고 E 키로 행동합니다.');
+ this.game.canvas.tabIndex=0;this.game.canvas.setAttribute('aria-label','덱코랜드. 방향키로 걷고 E 키로 행동합니다.');
  this.input.on('pointerdown',pointer=>{if(pointer.event?.button>0||pointer.rightButtonDown())return;this.game.canvas.focus({preventScroll:true});point({x:cam.x+pointer.x/scale,y:cam.y+pointer.y/scale})});
  this.textures.get('cutaway').add('desk',0,...DESK_FRAME);buildRooms();resize();this.scale.on('resize',resize);$('#loading').hidden=true;notice('땅을 눌러 걷거나 방향키를 써 봐.');
  window.addEventListener('resize',resize);

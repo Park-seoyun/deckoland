@@ -16,5 +16,5 @@ for(const f of ['vendor/phaser.min.js','weather.js','game.js']){
  }
  html=html.replace('<script src="'+f+'"></script>','<script>'+src+'</script>');
 }
-writeFileSync(path.join(root,'덱코 마을 - 플레이.html'),html);
+writeFileSync(path.join(root,'덱코랜드 - 플레이.html'),html);
 console.log('Built Worker assets and portable solo HTML.');

@@ -287,7 +287,7 @@ if (require.main === module) {
   const {httpServer} = createVillageServer({host,dataFile});
   httpServer.listen(port, host, () => {
     const display = host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host;
-    console.log('Decko Village: http://' + display + ':' + httpServer.address().port + '/');
+    console.log('Deckoland: http://' + display + ':' + httpServer.address().port + '/');
   });
 }
 module.exports = {createVillageServer};

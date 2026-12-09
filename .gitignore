@@ -6,3 +6,6 @@ dist/
 .dev.vars*
 .env*
 .DS_Store
+
+# Generated offline build
+/덱코랜드 - 플레이.html

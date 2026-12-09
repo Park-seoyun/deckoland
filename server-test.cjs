@@ -51,7 +51,7 @@ async function main() {
     await start();
     const html=await fetch(base+'/');
     assert.equal(html.status,200);
-    assert.match(await html.text(),/덱코 마을/u);
+    assert.match(await html.text(),/덱코랜드/u);
     assert.equal((await fetch(base+'/server.cjs')).status,404);
     assert.equal((await fetch(base+'/.decko-data/spaces.json')).status,404);
     assert.equal((await fetch(base+'/vendor/phaser.min.js',{method:'HEAD'})).status,200);
