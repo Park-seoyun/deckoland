@@ -1,7 +1,7 @@
-// The 2D overlay above the Phaser canvas: roof tints, name tags and particle bursts.
+// The 2D overlay above the Phaser canvas: name tags and particle bursts.
 import { type Point, villageMap } from '../../shared/village';
-import type { Game, Profile } from '../app';
-import { ROOF_COLORS, SCENE_SPOTS, SPRITES } from './atlas';
+import type { Game } from '../app';
+import { SPRITES } from './atlas';
 
 export interface View {
   vw: number;
@@ -16,12 +16,10 @@ type SourceImages = Record<string, CanvasImageSource & { width: number; height: 
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** Home exterior as seen by others: from the world broadcast, or a peer's own look before that arrives. */
-type HomeView = Partial<Pick<Profile, 'roof' | 'decor' | 'potted'>> & { name?: string; busy?: boolean };
-
 export class PropsPainter {
   private c: CanvasRenderingContext2D | null = null;
   private images: SourceImages = {};
+  private landscape: ((canvas: HTMLCanvasElement) => void) | null = null;
 
   setContext(context: CanvasRenderingContext2D): void {
     this.c = context;
@@ -44,18 +42,6 @@ export class PropsPainter {
     c.fillStyle = color;
     c.beginPath();
     c.ellipse(x, y, a, b, 0, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  private poly(points: Point[], color: string): void {
-    const c = this.c!;
-    c.fillStyle = color;
-    c.beginPath();
-    points.forEach(({ x, y }, i) => {
-      if (i) c.lineTo(x, y);
-      else c.moveTo(x, y);
-    });
-    c.closePath();
     c.fill();
   }
 
@@ -155,9 +141,12 @@ export class PropsPainter {
     this.c = previous;
   }
 
+  setLandscape(draw: (canvas: HTMLCanvasElement) => void): void {
+    this.landscape = draw;
+  }
+
   arrivalLandscape(canvas: HTMLCanvasElement): void {
-    const terrain = this.images.terrain;
-    if (terrain) canvas.getContext('2d')!.drawImage(terrain, 330, 0, 670, 785, 0, 0, canvas.width, canvas.height);
+    this.landscape?.(canvas);
   }
 
   /** Draws a Decko portrait on the wardrobe canvas. */
@@ -191,19 +180,8 @@ export class PropsPainter {
       const peer = [...game.peers.values()].find((m) => m.slot === i);
       const mine = i === game.slot;
       const publicHome = game.worldState?.homes?.find((m) => m && m.slot === i);
-      const viewOf: HomeView | undefined = mine ? (game.draft ?? game.state) : (publicHome ?? peer);
-      const tint = viewOf && ROOF_COLORS[viewOf.roof ?? ''];
-      if (!(mine && view.focusMix > 0.13) && tint) {
-        c.save();
-        c.globalCompositeOperation = 'source-over';
-        c.globalAlpha = 0.84;
-        this.poly(home.roof, tint);
-        c.globalAlpha = 0.14;
-        this.poly(home.roof.slice(0, Math.ceil(home.roof.length / 2) + 1), '#fff5db');
-        c.restore();
-      }
       const ownerName = peer?.name ?? publicHome?.name ?? '덱코';
-      if (!mine && (peer?.busy || publicHome?.busy)) this.tag(`◉  ${ownerName} · 일하는 중`, home.tag.x, home.tag.y);
+      if (!mine && (peer?.busy || publicHome?.busy)) this.tag(`${ownerName} · 집중 중`, home.tag.x, home.tag.y);
       else if (!mine && (peer || publicHome) && distance(game.p, home.door) < 280)
         this.tag(`${ownerName}의 집`, home.tag.x, home.tag.y);
     }
@@ -234,10 +212,6 @@ export class PropsPainter {
         c.globalAlpha = 1;
       }
     }
-
-    if (game.p.x < 230 && game.p.x > -290 && !game.state.start) this.tag('← 과수원길', -35, 462);
-    if (game.friendChat && !game.owner && distance(game.p, SCENE_SPOTS.benchNpc) < 260)
-      this.tag('잠깐 쉴래?', 1459, 581);
 
     for (const m of game.peers.values()) {
       if (m.busy || !Number.isFinite(m.drawX) || distance(game.p, { x: m.drawX!, y: m.drawY! }) >= 310) continue;

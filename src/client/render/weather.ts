@@ -47,7 +47,7 @@ export class Atmosphere {
   private nextSize = 0;
 
   // Stable particle seeds across scenes, frame rates, resizes, and reloads.
-  private motes = Array.from({ length: 156 }, (_, i) => ({
+  private motes = Array.from({ length: 90 }, (_, i) => ({
     x: rand(i * 5),
     y: rand(i * 5 + 1),
     v: rand(i * 5 + 2),

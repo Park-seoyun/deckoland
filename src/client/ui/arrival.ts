@@ -51,9 +51,10 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
 
   function showDestinations(): void {
     identity.hidden = true;
+    el('arrival-title').textContent = '마을 입장';
     destination.hidden = false;
     if (invited) code.value = invited;
-    el('arrival-traveller').textContent = `${field.value.trim()} · 마을 고르기`;
+    el('arrival-traveller').textContent = `${field.value.trim()} · 플레이 방식`;
     (invited ? code : buttonEl('arrival-solo')).focus();
   }
 
@@ -106,6 +107,7 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   buttonEl('arrival-back').onclick = () => {
     setBusy(false);
     destination.hidden = true;
+    el('arrival-title').textContent = '첫 방문';
     identity.hidden = false;
     field.focus();
   };

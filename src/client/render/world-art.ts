@@ -67,30 +67,28 @@ function tree(g: CanvasRenderingContext2D, kind: string, ready: boolean): void {
     gradient.addColorStop(1, shade);
     ellipse(g, x, y, rx, ry, gradient);
   };
-  const green = apple ? '#8bb13b' : '#9db743';
-  const dark = apple ? '#547f33' : '#688e36';
-  leaf(63, 57, 40, 27, green, '#4d7935');
-  leaf(39, 56, 23, 21, '#8dad3d', dark);
+  const green = apple ? '#829568' : '#8d9b70';
+  const dark = apple ? '#526d4b' : '#65794e';
+  leaf(63, 57, 40, 27, green, '#4e6a50');
+  leaf(39, 56, 23, 21, '#899968', dark);
   leaf(85, 53, 24, 23, green, dark);
-  leaf(62, 38, 28, 29, '#a6bb49', dark);
-  leaf(49, 48, 24, 23, apple ? '#9bb942' : '#a4bb4b', '#6c943a');
-  leaf(80, 31, 18, 19, '#9eb344', '#799c37');
-  leaf(65, 64, 23, 19, '#86a940', dark);
-  leaf(84, 56, 20, 18, '#90ab41', dark);
-  leaf(41, 43, 11, 10, '#abbf50', '#93aa42');
-  leaf(61, 23, 12, 9, '#b0c45c', '#a5b949');
+  leaf(62, 38, 28, 29, '#a1a77b', dark);
+  leaf(49, 48, 24, 23, apple ? '#929d70' : '#a5ab7d', '#6a8056');
+  leaf(80, 31, 18, 19, '#a0a674', '#798b5d');
+  leaf(65, 64, 23, 19, '#819464', dark);
+  leaf(84, 56, 20, 18, '#8d9a67', dark);
   if (!ready) return;
   for (const [x, y, r] of [
-    [42, 55, 8],
-    [66, 36, 7],
-    [87, 58, 7.5],
+    [41, 54, 7],
+    [66, 35, 6],
+    [87, 58, 6.5],
   ] as const) {
     ellipse(g, x + 1, y + 3, r + 1, r, '#47662d55');
     const pigment = g.createLinearGradient(x - r, y - r, x + r, y + r);
-    pigment.addColorStop(0, apple ? '#f68759' : '#ffcb4d');
-    pigment.addColorStop(1, apple ? '#ce4930' : '#ed8734');
+    pigment.addColorStop(0, apple ? '#d6795c' : '#e6af61');
+    pigment.addColorStop(1, apple ? '#ad5443' : '#c4894b');
     ellipse(g, x, y, r, r * 0.93, pigment);
-    ellipse(g, x - r * 0.26, y - r * 0.25, 2.1, 1.7, '#ffcf7caa');
+    ellipse(g, x - r * 0.26, y - r * 0.25, 2.1, 1.7, '#efd3a48c');
     leaf(x + 2, y - r, 3.9, 2.3, '#6e9f35', '#3f7130');
   }
 }

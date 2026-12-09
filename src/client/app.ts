@@ -30,7 +30,7 @@ import { el } from './ui/dom';
 import { clear, plan } from './world';
 
 export type NetStatus = 'solo' | 'connecting' | 'online' | 'reconnecting';
-export type ModalName = 'style' | 'settings' | 'join';
+export type ModalName = 'menu' | 'style' | 'settings' | 'join';
 export type ActionKey = 'focus-start' | 'focus-stop' | 'buy-pot' | 'place-pot' | 'fountain' | 'tend' | 'style' | 'wave';
 
 export interface SoloMessage {
@@ -190,6 +190,9 @@ export class Game {
     this.places.home = { ...this.homePlace(0), label: '내 집' };
     this.places.pot = this.potPlace(0);
     this.places.farm!.label = '들판';
+    this.places.trail!.label = '과수원';
+    this.places.shop!.label = '상점';
+    this.places.plaza!.label = '광장';
     delete this.places.bench;
     delete this.places.picnic;
     if (this.state.start) {
@@ -286,7 +289,7 @@ export class Game {
   /** Sends an action to the server, at most once per key until the result arrives. */
   locationAction(action: ActionKey, fields: Record<string, unknown> = {}): boolean {
     if (!this.owner || this.socket?.readyState !== 1 || !this.worldReady) {
-      this.notice('스페이스와 연결된 뒤 다시 해 봐.');
+      this.notice('마을에 연결된 뒤 다시 시도해 줘.');
       return false;
     }
     const key = `${action}:${fields.op ?? ''}:${fields.index ?? ''}`;
@@ -299,7 +302,7 @@ export class Game {
       if (this.actionPending.get(key) !== id) return;
       this.actionPending.delete(key);
       this.send({ type: 'sync' });
-      this.notice('연결이 느려. 스페이스 상태를 다시 확인하는 중이야.');
+      this.notice('연결이 느려. 마을 상태를 확인하는 중이야.');
     }, 5500);
     return true;
   }
@@ -502,7 +505,7 @@ export class Game {
       el('chat').hidden = true;
       this.save();
       this.publish(true);
-      this.notice('집 안에서 일하는 중. 동료에게는 집 외관만 보여.');
+      this.notice('집중을 시작했어.');
     } else if (key === 'shop') {
       if (this.state.bought || this.state.potted) return void this.notice('이 시연의 화분은 한 개야.');
       if (this.state.coins < POT_PRICE) return void this.notice(`화분은 ${POT_PRICE}코인. 집에서 조금 일해 볼까?`);
@@ -518,13 +521,12 @@ export class Game {
       this.save();
       this.notice('집 앞에 화분을 놓았어!');
     } else if (key === 'plaza') this.toggleChat();
-    else if (key === 'trail') this.notice('광장보다 한적한 과수원길이야. 더 걸으면 피크닉 벤치가 나와.');
     else if (key === 'mail') this.notice('우체통은 비어 있어. 광장에 나가서 인사해 볼까?');
     else if (key === 'fount') {
       this.burst(SCENE_SPOTS.fountainMist.x, SCENE_SPOTS.fountainMist.y, 'water');
       this.sound.beep(410, 0.1);
       this.notice('분수 물소리가 시원하다.');
-    } else this.notice('집, 텃밭, 광장, 상점 가까이에서 행동할 수 있어.');
+    } else this.notice('근처에 할 수 있는 일이 없어.');
   }
 
   toggleChat(): void {
@@ -536,7 +538,6 @@ export class Game {
     el('chat').hidden = !this.friendChat;
     if (this.friendChat) {
       this.queued = 0;
-      el('chatToggle').textContent = '채팅';
     }
   }
 

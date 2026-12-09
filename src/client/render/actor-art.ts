@@ -1,17 +1,8 @@
 import type Phaser from 'phaser';
 import { type ImageKey, SPRITES, type SpriteFrame } from './atlas';
 
-export const VIEWS = ['front', 'front-quarter', 'side', 'back-quarter', 'back'] as const;
-export type ActorView = (typeof VIEWS)[number];
-
-export function facingFor(dx: number, dy: number): { view: ActorView; left: boolean } {
-  const sector = Math.round(Math.atan2(Math.abs(dx), dy) / (Math.PI / 4));
-  const view = VIEWS[sector] ?? 'front';
-  return { view, left: dx < 0 && view !== 'back' && view !== 'front' };
-}
-
-export function actorTexture(kind: string, view: ActorView, step = 0): string {
-  return `actor-${kind}-${view}-${step}`;
+export function actorTexture(kind: string, step = 0): string {
+  return `actor-${kind}-quarter-${step}`;
 }
 
 function canvas(w: number, h: number): CanvasRenderingContext2D {
@@ -23,7 +14,7 @@ function canvas(w: number, h: number): CanvasRenderingContext2D {
   return ctx;
 }
 
-/** Area-filter the original painting before it goes to the GPU. Linear filtering alone skips pixels
+/** Area-filter the original painting before drawing it in the scene. Linear filtering alone skips pixels
  * when a 1,115px source is drawn only ~60px wide, especially along the feet and silhouette. */
 function sample(source: CanvasImageSource, s: SpriteFrame, w: number, h: number): CanvasRenderingContext2D {
   let step = canvas(s.w, s.h);
@@ -74,21 +65,11 @@ function separateEyes(body: CanvasRenderingContext2D, sprite: SpriteFrame): HTML
   });
 }
 
-// Right-facing views. The far eye compresses toward the turn, disappears in profile, and
-// the far side of the head narrows. Mirroring supplies the left-facing views.
-const POSES = {
-  'front-quarter': {
-    squeeze: 0.93,
-    shear: 0.037,
-    eyes: [
-      [0.55, 0.58, -0.013],
-      [0.82, 0.92, 0.021],
-    ],
-  },
-  side: { squeeze: 0.84, shear: 0.055, eyes: [[0.74, 0.88, -0.055], null] },
-  'back-quarter': { squeeze: 0.91, shear: 0.04, eyes: [[0.83, 0.24, -0.115], null] },
-  back: { squeeze: 0.96, shear: 0, eyes: [null, null] },
-} as const;
+// A small three-quarter turn, never full profile. Mirroring gives the other pose.
+const EYES = [
+  [0.43, 0.78, -0.008],
+  [0.755, 0.95, 0.014],
+] as const;
 
 function walkingFrame(source: HTMLCanvasElement, liftLeft: boolean): HTMLCanvasElement {
   const { width: w, height: h } = source;
@@ -108,50 +89,37 @@ export function buildActorArt(
   textures: Phaser.Textures.TextureManager,
   images: Partial<Record<ImageKey, CanvasImageSource>>,
 ): void {
-  // Pack directions into padded cells: no neighbouring alpha can bleed through the mips.
   const w = 192;
   const cell = 224;
   const inset = 16;
   for (const [kind, s] of Object.entries(SPRITES)) {
     const h = Math.round((w * s.h) / s.w);
     const body = sample(images[s.image]!, s, w, h);
-    const atlas = textures.createCanvas(`actor-${kind}`, 1024, 1024)!;
-    const g = atlas.getContext();
-    g.imageSmoothingQuality = 'high';
-    function saveView(view: ActorView, source: HTMLCanvasElement) {
-      const first = VIEWS.indexOf(view) * 3;
-      for (let step = 0; step < 3; step++) {
-        const i = first + step;
-        const x = inset + (i % 4) * cell;
-        const y = inset + Math.floor(i / 4) * cell;
-        g.drawImage(step ? walkingFrame(source, step === 1) : source, x, y);
-        atlas.add(actorTexture(kind, view, step), 0, x, y, w, h);
-      }
-    }
-    saveView('front', body.canvas);
     const eyes = separateEyes(body, s);
-    for (const view of VIEWS) {
-      if (view === 'front') continue;
-      const pose = POSES[view];
-      const turned = canvas(w, h);
-      turned.transform(pose.squeeze, 0, -pose.shear, 1, w * s.foot * (1 - pose.squeeze) + h * pose.shear, 0);
-      turned.drawImage(body.canvas, 0, 0);
-      turned.resetTransform();
-      turned.globalCompositeOperation = 'source-atop';
-      for (const [n, placement] of pose.eyes.entries()) {
-        if (!placement) continue;
-        const [center, scale, lift] = placement;
-        const eye = eyes[n]!;
-        const dw = eye.width * scale;
-        turned.drawImage(eye, w * center - dw / 2, (s.eyes[n]![1] + lift) * h, dw, eye.height);
-      }
-      const roundness = turned.createLinearGradient(w * 0.08, h * 0.34, w * 0.82, h * 0.69);
-      roundness.addColorStop(0, 'rgba(91, 45, 25, 0.14)');
-      roundness.addColorStop(0.56, 'rgba(113, 58, 31, 0.025)');
-      roundness.addColorStop(1, 'rgba(255, 224, 163, 0.035)');
-      turned.fillStyle = roundness;
-      turned.fillRect(0, 0, w, h);
-      saveView(view, turned.canvas);
+    const turned = canvas(w, h);
+    const squeeze = 0.962;
+    const shear = 0.027;
+    turned.transform(squeeze, 0, -shear, 1, w * s.foot * (1 - squeeze) + h * shear, 0);
+    turned.drawImage(body.canvas, 0, 0);
+    turned.resetTransform();
+    turned.globalCompositeOperation = 'source-atop';
+    for (const [n, [center, scale, lift]] of EYES.entries()) {
+      const eye = eyes[n]!;
+      const dw = eye.width * scale;
+      turned.drawImage(eye, w * center - dw / 2, (s.eyes[n]![1] + lift) * h, dw, eye.height);
+    }
+    const shade = turned.createLinearGradient(0, h * 0.35, w * 0.82, h * 0.66);
+    shade.addColorStop(0, '#622a211f');
+    shade.addColorStop(0.68, '#57332103');
+    shade.addColorStop(1, '#ffe0a30a');
+    turned.fillStyle = shade;
+    turned.fillRect(0, 0, w, h);
+    const atlas = textures.createCanvas(`actor-${kind}`, cell * 3, cell)!;
+    const g = atlas.getContext();
+    for (let step = 0; step < 3; step++) {
+      const x = inset + step * cell;
+      g.drawImage(step ? walkingFrame(turned.canvas, step === 1) : turned.canvas, x, inset);
+      atlas.add(actorTexture(kind, step), 0, x, inset, w, h);
     }
     atlas.refresh();
   }

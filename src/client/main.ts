@@ -34,7 +34,7 @@ scene = new VillageScene(client);
 new Phaser.Game({
   type: Phaser.CANVAS,
   parent: 'field',
-  backgroundColor: '#9dbe55',
+  backgroundColor: '#9daf7a',
   width: stage.clientWidth,
   height: stage.clientHeight,
   scale: { mode: Phaser.Scale.NONE },

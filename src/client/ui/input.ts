@@ -1,11 +1,14 @@
 // Keyboard, touch joystick and gamepad. Only the HUD and scene read these; the game never binds input itself.
-import { TOOLS } from '../../shared/gardening';
+import { TOOLS, type Tool } from '../../shared/gardening';
 import type { Game } from '../app';
 import { buttonEl, el } from './dom';
 
 export interface InputActions {
   act(): void;
-  openPanel(name: 'style'): void;
+  equip(tool: Tool): void;
+  openPanel(name: 'style' | 'menu'): void;
+  toggleTools(): void;
+  closeTools(): boolean;
   closePanel(): void;
   toggleChat(): void;
 }
@@ -13,7 +16,15 @@ export interface InputActions {
 const MOVE_KEYS = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's'];
 
 // Physical letter keys keep working on Korean layouts without intercepting chat composition.
-const PHYSICAL: Record<string, string> = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyE: 'e' };
+const PHYSICAL: Record<string, string> = {
+  KeyW: 'w',
+  KeyA: 'a',
+  KeyS: 's',
+  KeyD: 'd',
+  KeyE: 'e',
+  KeyQ: 'q',
+  KeyM: 'm',
+};
 const keyName = (event: KeyboardEvent): string => PHYSICAL[event.code] ?? event.key.toLowerCase();
 
 export class Input {
@@ -53,7 +64,7 @@ export class Input {
       if (e.key === 'Escape') {
         if (game.modal) this.actions.closePanel();
         else if (game.friendChat) this.actions.toggleChat();
-        else if (game.tool !== 'hand') game.equip('hand');
+        else if (!this.actions.closeTools() && game.tool !== 'hand') game.equip('hand');
         return;
       }
       const target = e.target as HTMLElement | null;
@@ -69,6 +80,7 @@ export class Input {
       const k = keyName(e);
       if (MOVE_KEYS.includes(k)) {
         e.preventDefault();
+        this.actions.closeTools();
         this.keys.add(k);
         game.route = [];
         game.target = null;
@@ -77,7 +89,13 @@ export class Input {
         this.actions.act();
       } else if (!e.repeat && !game.state.start && /^[1-6]$/.test(k)) {
         e.preventDefault();
-        game.equip(TOOLS[Number(k) - 1]!);
+        this.actions.equip(TOOLS[Number(k) - 1]!);
+      } else if (!e.repeat && !game.state.start && k === 'q') {
+        e.preventDefault();
+        this.actions.toggleTools();
+      } else if (!e.repeat && !game.state.start && k === 'm') {
+        e.preventDefault();
+        this.actions.openPanel('menu');
       }
     });
     window.addEventListener('keyup', (e) => this.keys.delete(keyName(e)));
@@ -167,6 +185,10 @@ export class Input {
     }
     const buttons = gp.buttons.map((b) => b.pressed);
     const pressed = (i: number) => !!buttons[i] && !this.gamePadPrev[i];
+    if (pressed(9) && !game.state.start) {
+      if (game.modal) this.actions.closePanel();
+      else this.actions.openPanel('menu');
+    }
     if (pressed(1)) {
       if (game.modal) this.actions.closePanel();
       else if (game.friendChat) this.actions.toggleChat();
@@ -174,7 +196,7 @@ export class Input {
         game.route = [];
         game.target = null;
       } else if (game.state.start) this.actions.act();
-      else if (game.tool !== 'hand') game.equip('hand');
+      else if (!this.actions.closeTools() && game.tool !== 'hand') game.equip('hand');
     }
     const active = document.activeElement;
     if (game.modal) {
@@ -194,7 +216,7 @@ export class Input {
     } else if (!['INPUT', 'TEXTAREA'].includes(active?.tagName ?? '')) {
       if (pressed(0)) this.actions.act();
       const scroll = Number(pressed(5)) - Number(pressed(4));
-      if (scroll) game.equip(TOOLS[(TOOLS.indexOf(game.tool) + TOOLS.length + scroll) % TOOLS.length]!);
+      if (scroll) this.actions.equip(TOOLS[(TOOLS.indexOf(game.tool) + TOOLS.length + scroll) % TOOLS.length]!);
       if (pressed(2) && !buttonEl('wave').hidden) buttonEl('wave').click();
       if (pressed(3) && !game.state.start) this.actions.openPanel('style');
       const x = (buttons[15] ? 1 : 0) - (buttons[14] ? 1 : 0) + (gp.axes[0] ?? 0);

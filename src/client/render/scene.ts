@@ -1,14 +1,14 @@
-// The Phaser scene: painted terrain, depth-sorted actors, the zoom into the home cutaway,
+// The Phaser scene: tiled terrain, depth-sorted actors, the zoom into the home cutaway,
 // and the per-frame simulation step (movement, camera, effects). HUD lives in the DOM.
 import Phaser from 'phaser';
-import { ORCHARD_SOURCE, scenery } from '../../shared/scenery';
 import { type Point, villageMap } from '../../shared/village';
 import type { Game } from '../app';
 import type { Input } from '../ui/input';
 import { isWater } from '../world';
-import { type ActorView, actorTexture, buildActorArt, facingFor } from './actor-art';
+import { actorTexture, buildActorArt } from './actor-art';
 import { DESK_FRAME, frameFor, IMAGES, type ImageKey, SPRITES } from './atlas';
 import { GardenPainter } from './garden';
+import { Landscape, MEADOW_TEXTURE } from './landscape';
 import type { PropsPainter } from './props';
 import type { Atmosphere, Sky } from './weather';
 
@@ -25,10 +25,8 @@ interface Actor {
   shadow: Phaser.GameObjects.Image;
   image: Phaser.GameObjects.Image;
   hat: Phaser.GameObjects.Image;
-  view: ActorView;
   left: boolean;
   stride: number;
-  turn: string;
   turnDistance: number;
 }
 
@@ -56,6 +54,7 @@ export class VillageScene extends Phaser.Scene {
   private snapView = false;
   private density = 1;
   private garden!: GardenPainter;
+  private landscape!: Landscape;
   private decorations: Phaser.GameObjects.Image[] = [];
 
   constructor(client: Client) {
@@ -95,7 +94,7 @@ export class VillageScene extends Phaser.Scene {
   /** Source sizes of the loaded images, for checks that every asset really loaded. */
   imageSizes(): Record<string, { w: number; h: number }> {
     const out: Record<string, { w: number; h: number }> = {};
-    for (const key of Object.keys(IMAGES) as ImageKey[]) {
+    for (const key of [...Object.keys(IMAGES), MEADOW_TEXTURE]) {
       const source = this.textures.get(key).getSourceImage() as SourceImage;
       out[key] = { w: source.width, h: source.height };
     }
@@ -103,51 +102,14 @@ export class VillageScene extends Phaser.Scene {
   }
 
   create(): void {
-    const game = this.app;
-    const xMin = villageMap.bounds.x;
-    const height = villageMap.height;
     for (const key of Object.keys(IMAGES) as ImageKey[])
       this.images[key] = this.textures.get(key).getSourceImage() as SourceImage;
     this.client.painter.setImages(this.images as Record<string, SourceImage>);
     buildActorArt(this.textures, this.images);
     this.buildStamps();
 
-    this.add.image(villageMap.images.terrain.x, villageMap.images.terrain.y, 'terrain').setOrigin(0).setDepth(-9999);
-
-    // The orchard strip west of the village: stretched to the world height and faded into the terrain on its right edge.
-    const fade = villageMap.images.west.fade;
-    const westWidth = -xMin + fade;
-    const westTile = this.textures.createCanvas('west-tile', westWidth, height)!;
-    const g = westTile.getContext();
-    const west = this.images.west!;
-    const edge = west.width * ORCHARD_SOURCE.seam;
-    const stretched = -xMin * ORCHARD_SOURCE.seam;
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(west, 0, 0, edge, west.height, 0, 0, stretched, height);
-    g.drawImage(west, edge, 0, west.width - edge, west.height, stretched, 0, westWidth - stretched, height);
-    const blend = g.createLinearGradient(-xMin, 0, westWidth, 0);
-    blend.addColorStop(0, '#ffffffff');
-    blend.addColorStop(1, '#ffffff00');
-    g.globalCompositeOperation = 'destination-in';
-    g.fillStyle = blend;
-    g.fillRect(0, 0, westWidth, height);
-    westTile.refresh();
-    this.add.image(xMin, villageMap.images.west.y, 'west-tile').setOrigin(0).setDepth(-9997);
-
-    // Porches, bridge rails and other scenery that actors can walk behind.
-    for (const [i, front] of villageMap.fronts.entries())
-      this.paintFace(front.polygon, front.depth, `front-${i}`, this.images.terrain!, villageMap.images.terrain);
-    for (const prop of scenery) {
-      const west = prop.image === 'west-tile';
-      this.paintFace(
-        prop.polygon,
-        prop.depth,
-        prop.name,
-        west ? westTile.canvas : this.images.terrain!,
-        west ? villageMap.images.west : villageMap.images.terrain,
-      );
-    }
-
+    this.landscape = new Landscape(this);
+    this.client.painter.setLandscape((canvas) => this.landscape.preview(canvas));
     this.garden = new GardenPainter(this);
     this.game.canvas.tabIndex = 0;
     this.game.canvas.setAttribute('aria-label', '덱코랜드. 방향키로 걷고 E 키로 행동합니다.');
@@ -163,7 +125,6 @@ export class VillageScene extends Phaser.Scene {
       if (pointer.wasTouch) return;
       this.hover = { screen: { x: pointer.x, y: pointer.y }, at: this.app.t };
     });
-    this.textures.get('cutaway').add('desk', 0, ...DESK_FRAME);
     this.buildRooms();
     this.resize();
     const observer = new ResizeObserver(this.resize);
@@ -174,7 +135,6 @@ export class VillageScene extends Phaser.Scene {
       window.removeEventListener('resize', this.resize);
     });
     document.getElementById('loading')!.hidden = true;
-    game.notice('풀을 눌러 뽑고, 괭이로 빈 땅을 일궈 봐.');
   }
 
   enter(): void {
@@ -204,80 +164,50 @@ export class VillageScene extends Phaser.Scene {
     game.go(spot ? game.places[spot]! : g);
   }
 
-  /** Copies a polygon of the painting into its own texture so it can sit in front of actors. */
-  private paintFace(polygon: Point[], depth: number, key: string, source: CanvasImageSource, offset: Point): void {
-    const xs = polygon.map((p) => p.x);
-    const ys = polygon.map((p) => p.y);
-    const minX = Math.floor(Math.min(...xs));
-    const minY = Math.floor(Math.min(...ys));
-    const maxX = Math.ceil(Math.max(...xs));
-    const maxY = Math.ceil(Math.max(...ys));
-    const texture = this.textures.createCanvas(key, maxX - minX, maxY - minY)!;
-    const g = texture.getContext();
-    g.beginPath();
-    polygon.forEach(({ x, y }, i) => {
-      if (i) g.lineTo(x - minX, y - minY);
-      else g.moveTo(x - minX, y - minY);
-    });
-    g.closePath();
-    g.clip();
-    g.drawImage(source, offset.x - minX, offset.y - minY);
-    texture.refresh();
-    this.add.image(minX, minY, key).setOrigin(0).setDepth(depth);
-  }
-
   private buildRooms(): void {
     const src = this.images.cutaway;
     if (!src?.width) return;
-    const margin = 11;
+    // Keep the painted interior and desk; give the cutaway the same natural palette as the new exterior.
+    const art = this.textures.createCanvas('cutaway-slate', src.width, src.height)!;
+    const g = art.getContext();
+    g.drawImage(src, 0, 0);
+    const pixels = g.getImageData(0, 0, src.width, src.height);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      if (!pixels.data[i + 3]) continue;
+      const r = pixels.data[i]!;
+      const green = pixels.data[i + 1]!;
+      const b = pixels.data[i + 2]!;
+      const light = 0.27 * r + 0.59 * green + 0.14 * b;
+      const roof =
+        i < src.width * src.height * 4 * 0.58
+          ? Math.max(0, Math.min(1, (r - green - 0.45 * (green - b) - 39) / 29))
+          : 0;
+      const level = (light - 116) * 0.43;
+      pixels.data[i] = (r * 0.76 + light * 0.24) * (1 - roof) + (81 + level) * roof;
+      pixels.data[i + 1] = (green * 0.76 + light * 0.24) * (1 - roof) + (99 + level) * roof;
+      pixels.data[i + 2] = (b * 0.76 + light * 0.24) * (1 - roof) + (92 + level) * roof;
+    }
+    g.putImageData(pixels, 0, 0);
+    art.add('desk', 0, ...DESK_FRAME);
+    art.refresh();
     for (const room of villageMap.rooms) {
       const r = room.rect;
-      const w = r.w + margin * 2;
-      const h = r.h + margin * 2;
-      const groundTexture = this.textures.createCanvas(`house-ground-${room.slot}`, w, h)!;
-      const g = groundTexture.getContext();
-      g.save();
-      g.beginPath();
-      room.wall.forEach(({ x, y }, j) => {
-        if (j) g.lineTo(x - r.x + margin, y - r.y + margin);
-        else g.moveTo(x - r.x + margin, y - r.y + margin);
-      });
-      g.closePath();
-      g.shadowColor = '#b2ce66';
-      g.shadowBlur = 10;
-      g.fillStyle = '#b4cf65';
-      g.fill();
-      g.clip();
-      g.shadowBlur = 0;
-      const grass = g.createLinearGradient(0, 0, w, h);
-      grass.addColorStop(0, '#a9ca60');
-      grass.addColorStop(1, '#b9d46d');
-      g.fillStyle = grass;
-      g.fillRect(0, 0, w, h);
-      g.restore();
-      groundTexture.refresh();
-
-      const ground = this.add
-        .image(r.x - margin, r.y - margin, `house-ground-${room.slot}`)
-        .setOrigin(0)
-        .setDepth(FOCUS_DEPTH)
-        .setVisible(false);
       const homeW = r.w + 16;
       const homeH = r.h + 18;
       const home = this.add
-        .image(r.x - 8, r.y - 8, 'cutaway', '__BASE')
+        .image(r.x - 8, r.y - 8, art.key, '__BASE')
         .setOrigin(0)
         .setDisplaySize(homeW, homeH)
         .setDepth(FOCUS_DEPTH + 1)
         .setVisible(false);
       const desk = this.add
-        .image(r.x, r.y, 'cutaway', 'desk')
+        .image(r.x, r.y, art.key, 'desk')
         .setOrigin(0)
         .setDisplaySize((homeW * DESK_FRAME[2]) / src.width, (homeH * DESK_FRAME[3]) / src.height)
         .setPosition(r.x - 8 + (homeW * DESK_FRAME[0]) / src.width, r.y - 8 + (homeH * DESK_FRAME[1]) / src.height)
         .setDepth(FOCUS_DEPTH + 3)
         .setVisible(false);
-      this.roomLayers.push([ground, home, desk]);
+      this.roomLayers.push([home, desk]);
     }
   }
 
@@ -338,9 +268,9 @@ export class VillageScene extends Phaser.Scene {
     let a = this.actors.get(id);
     if (!a) {
       const shadow = this.add.image(0, 0, 'contact-shadow');
-      const image = this.add.image(0, 0, 'actor-red', actorTexture('red', 'front'));
+      const image = this.add.image(0, 0, 'actor-red', actorTexture('red'));
       const hat = this.add.image(0, 0, 'stamp-leaf').setDisplaySize(64, 64);
-      a = { shadow, image, hat, view: 'front', left: false, stride: 0, turn: '', turnDistance: 0 };
+      a = { shadow, image, hat, left: false, stride: 0, turnDistance: 0 };
       this.actors.set(id, a);
     }
     return a;
@@ -351,18 +281,12 @@ export class VillageScene extends Phaser.Scene {
     const key = frameFor(kind);
     const s = SPRITES[key]!;
     const distance = Math.hypot(step.x, step.y);
-    // Use travel, not input: when sliding along a wall, face the direction the feet can actually go.
-    if (distance > 0.08) {
-      const face = facingFor(step.x, step.y);
-      const key = `${face.view}:${face.left}`;
-      a.turnDistance = a.turn === key ? a.turnDistance + distance : distance;
-      a.turn = key;
-      if (a.turnDistance >= 4.5) {
-        a.view = face.view;
-        a.left = face.left;
-      }
-      a.stride += distance * 0.165;
+    // Feet can move north or south without turning the face away from the player.
+    if (Math.abs(step.x) > Math.max(0.08, Math.abs(step.y) * 0.13)) {
+      a.turnDistance = Math.sign(a.turnDistance) === Math.sign(step.x) ? a.turnDistance + step.x : step.x;
+      if (Math.abs(a.turnDistance) >= 4.5) a.left = step.x < 0;
     } else a.turnDistance = 0;
+    if (distance > 0.08) a.stride += distance * 0.165;
     const moving = this.quiet() ? 0 : Math.min(1, distance / 2);
     const sway = Math.sin(a.stride) * moving;
     const stepFrame = sway > 0.32 ? 1 : sway < -0.32 ? 2 : 0;
@@ -374,7 +298,7 @@ export class VillageScene extends Phaser.Scene {
       .setDisplaySize(s.width * 0.82, 15)
       .setVisible(true);
     a.image
-      .setTexture(`actor-${key}`, actorTexture(key, a.view, stepFrame))
+      .setTexture(`actor-${key}`, actorTexture(key, stepFrame))
       .setOrigin(a.left ? 1 - s.foot : s.foot, s.sole)
       .setPosition(x, y)
       .setDepth(y)
@@ -383,16 +307,15 @@ export class VillageScene extends Phaser.Scene {
       .setRotation(sway * 0.023)
       .setVisible(true);
     const glasses = accessory === 'glasses';
-    const hidden = glasses && (a.view === 'back' || a.view === 'back-quarter');
     const hatTexture = `stamp-${accessory}`;
-    a.hat.setVisible(!hidden && accessory !== 'none' && this.textures.exists(hatTexture));
+    a.hat.setVisible(accessory !== 'none' && this.textures.exists(hatTexture));
     if (a.hat.visible) {
-      const turned = a.view === 'front' || a.view === 'back' ? 0 : a.left ? -1 : 1;
+      const turned = a.left ? -1 : 1;
       const lift = glasses ? 0.69 : 0.93;
       a.hat
         .setTexture(hatTexture)
-        .setPosition(x + h * (turned * (glasses ? 0.18 : 0.09) + sway * 0.02), y - h * lift)
-        .setDisplaySize(glasses && a.view === 'side' ? 36 : 64, 64)
+        .setPosition(x + h * (turned * (glasses ? 0.115 : 0.055) + sway * 0.02), y - h * lift)
+        .setDisplaySize(64, 64)
         .setDepth(y + 0.01)
         .setRotation(sway * 0.023);
     }
@@ -402,7 +325,7 @@ export class VillageScene extends Phaser.Scene {
     const a = this.actors.get('player');
     if (!a) return null;
     return {
-      view: a.view,
+      view: a.left ? 'left' : 'right',
       left: a.left,
       y: a.image.y,
       shadowY: a.shadow.y,
@@ -579,10 +502,10 @@ export class VillageScene extends Phaser.Scene {
       .setZoom(this.zoom * this.density)
       .centerOn(this.cam.x + this.vw / (2 * this.zoom), this.cam.y + this.vh / (2 * this.zoom));
 
+    const roomAlpha = Math.max(0, Math.min(1, (this.focusMix - 0.12) * 5));
     for (const [i, layers] of this.roomLayers.entries()) {
-      const visible = this.focusMix > 0.12 && i === game.slot;
-      for (const layer of layers)
-        layer.setVisible(visible).setAlpha(layer === layers[0] ? 1 : Math.min(1, (this.focusMix - 0.12) * 5));
+      const visible = roomAlpha > 0 && i === game.slot;
+      for (const layer of layers) layer.setVisible(visible).setAlpha(roomAlpha);
     }
 
     const hover = this.hover && !game.walked && game.t - this.hover.at < 2 ? this.hover.screen : null;
@@ -598,6 +521,7 @@ export class VillageScene extends Phaser.Scene {
     for (const [i, decor] of this.decorations.entries()) {
       const mine = i === game.slot;
       const home = mine ? (game.draft ?? game.state) : game.worldState?.homes.find((h) => h.slot === i);
+      this.landscape.setHouse(i, home?.roof, mine ? 1 - roomAlpha : 1);
       const planter = home?.decor === 'planter' || (home && 'potted' in home && home.potted);
       decor.setVisible(!!(planter || home?.decor === 'lamp')).setTexture(planter ? 'stamp-planter' : 'stamp-lamp');
     }
@@ -612,7 +536,7 @@ export class VillageScene extends Phaser.Scene {
       a.shadow.setVisible(false);
       a.hat.setVisible(false);
       a.image
-        .setTexture(`actor-${frameFor(kind)}`, actorTexture(frameFor(kind), 'front'))
+        .setTexture(`actor-${frameFor(kind)}`, actorTexture(frameFor(kind)))
         .setOrigin(s.foot, s.sole)
         .setDepth(FOCUS_DEPTH + 2)
         .setPosition(room.rect.x + room.rect.w * 0.595, room.rect.y + room.rect.h * 0.71)

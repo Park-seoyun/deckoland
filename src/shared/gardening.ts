@@ -77,18 +77,7 @@ function workable(p: Point): boolean {
     )
   )
     return false;
-  if (villageMap.fronts.some(({ polygon }) => inside(p, polygon))) return false;
   return clear(p.x, p.y);
-}
-
-function inside(p: Point, polygon: Point[]): boolean {
-  let hit = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const a = polygon[i]!;
-    const b = polygon[j]!;
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
-  }
-  return hit;
 }
 
 const editable = new Set<number>();
@@ -176,7 +165,7 @@ function nativeWeed(index: number): boolean {
   const nearHome = (x === 440 && y === 522) || (x === 572 && y === 450);
   const inOldMeadow = x > 338 && x < 625 && y > 580 && y < 812;
   const scatter = (index * 97 + Math.floor(index / COLS) * 37) % 127;
-  return !WILD_TREES.has(index) && editable.has(index) && (nearHome || (y > 170 && scatter < (inOldMeadow ? 20 : 6)));
+  return !WILD_TREES.has(index) && editable.has(index) && (nearHome || (y > 170 && scatter < (inOldMeadow ? 8 : 3)));
 }
 
 export const WEEDS = [...editable].filter(nativeWeed);
@@ -209,19 +198,19 @@ export function fruitReady(state: GroundState, index: number, now: number): bool
 
 const LABELS: Record<GroundOp, string> = {
   weed: '풀 뽑기',
-  lay: '길 놓기',
-  lift: '길 걷기',
-  till: '땅 일구기',
-  level: '흙 고르기',
+  lay: '흙길 놓기',
+  lift: '흙길 걷어내기',
+  till: '밭 일구기',
+  level: '밭을 풀밭으로 돌리기',
   sow: '씨앗 심기',
   reap: '수확하기',
   fruit: '과일 따기',
   'plant-tree': '묘목 심기',
   'pull-tree': '나무 뽑기',
   'place-bench': '벤치 놓기',
-  'place-mat': '매트 펴기',
+  'place-mat': '돗자리 펴기',
   'lift-bench': '벤치 거두기',
-  'lift-mat': '매트 접기',
+  'lift-mat': '돗자리 접기',
   rest: '잠깐 쉬기',
 };
 
@@ -291,7 +280,7 @@ export function tendGround(state: GroundState, actor: Point, op: unknown, index:
     ) {
       if (WILD_TREES.has(index)) state.objects[index] = null;
       else delete state.objects[index];
-      return op === 'pull-tree' ? '나무를 뽑았어.' : op === 'lift-bench' ? '벤치를 거뒀어.' : '매트를 접었어.';
+      return op === 'pull-tree' ? '나무를 뽑았어.' : op === 'lift-bench' ? '벤치를 거뒀어.' : '돗자리를 접었어.';
     }
     return null;
   }
@@ -305,7 +294,7 @@ export function tendGround(state: GroundState, actor: Point, op: unknown, index:
       made: now,
       picked: 0,
     };
-    return op === 'plant-tree' ? '사과 묘목을 심었어.' : op === 'place-bench' ? '벤치를 놓았어.' : '매트를 폈어.';
+    return op === 'plant-tree' ? '사과 묘목을 심었어.' : op === 'place-bench' ? '벤치를 놓았어.' : '돗자리를 폈어.';
   }
   if (op === 'weed' && kind === 'weed') {
     state.cells[index] = CLEARED;

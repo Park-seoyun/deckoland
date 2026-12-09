@@ -81,8 +81,8 @@ describe('walking rules over the Tiled map', () => {
     }
   });
 
-  test('bushes and planters block their footprint but can be approached on open ground', () => {
-    for (const name of ['village-shrub-path', 'village-shrub-farm', 'plaza-planter-north']) {
+  test('bushes block their footprint but can be approached on open ground', () => {
+    for (const name of ['village-shrub-path', 'village-shrub-farm', 'river-east-shrub']) {
       const prop = scenery.find((s) => s.name === name)!;
       expect(clear(prop.x, prop.y)).toBe(false);
       const route = plan(villageMap.homes[0]!.door, prop);

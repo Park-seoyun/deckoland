@@ -65,7 +65,7 @@ export function connect(
   game.roomName = room;
   game.profileName = name;
   game.netStatus = resuming ? 'reconnecting' : 'connecting';
-  el('net').textContent = resuming ? '다시 연결 중' : '연결 중';
+  el('netState').textContent = resuming ? '다시 연결 중' : '연결 중';
   if (!resuming) {
     game.retryCount = 0;
     if (game.owner) game.state = game.soloState;
@@ -140,7 +140,7 @@ export function connect(
       if (Number.isFinite(m.serverNow)) game.clockSkew = (m.serverNow as number) - Date.now();
       game.world(m.world as never);
       game.palette(m.self as SelfState);
-      el('net').textContent = '스페이스';
+      el('netState').textContent = '함께 플레이';
       hooks.drawLog();
       game.publish(true);
       const inArrival = game.arriving;
@@ -173,7 +173,6 @@ export function connect(
       if (game.friendChat && !game.state.start) hooks.drawLog();
       else {
         game.queued++;
-        if (!game.state.start) el('chatToggle').textContent = `채팅 ${game.queued}`;
       }
     } else if (type === 'error') {
       failure = (m.message as string) || '마을에 들어오지 못했어.';
@@ -194,7 +193,7 @@ export function connect(
     game.actionPending.clear();
     if (game.owner || resuming) {
       game.netStatus = 'reconnecting';
-      el('net').textContent = '다시 연결 중';
+      el('netState').textContent = '다시 연결 중';
       game.peers.clear();
       game.route = [];
       game.target = null;
@@ -205,12 +204,12 @@ export function connect(
           wait,
         );
       } else {
-        el('net').textContent = '재연결 필요';
-        game.notice('연결이 돌아오면 스페이스 버튼에서 다시 들어가 줘.');
+        el('netState').textContent = '재연결 필요';
+        game.notice('연결이 돌아오면 메뉴에서 마을에 다시 참가해 줘.');
       }
     } else {
       game.netStatus = 'solo';
-      el('net').textContent = '혼자';
+      el('netState').textContent = '혼자 플레이';
       game.notice(failure || '마을에 들어가지 못했어.');
       hooks.connectFailed?.(failure || '마을에 들어가지 못했어.');
       hooks.drawLog();
@@ -234,7 +233,7 @@ export function leaveSpace(game: Game, hooks: NetHooks): void {
   game.actionPending.clear();
   game.activeRoom = '';
   game.netStatus = 'solo';
-  el('net').textContent = '혼자';
+  el('netState').textContent = '혼자 플레이';
   game.setSlot(0);
   hooks.drawLog();
   hooks.closePanel();

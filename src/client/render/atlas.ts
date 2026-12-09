@@ -3,16 +3,12 @@
 import redUrl from '../assets/decko.webp';
 import castUrl from '../assets/friends.webp';
 import cutawayUrl from '../assets/home-cutaway.webp';
-import westUrl from '../assets/orchard-west.webp';
-import terrainUrl from '../assets/river-village.webp';
 
 /** Texture keys for `scene.load.image`. Bun inlines these as data URLs in the single-file build. */
 export const IMAGES = {
-  terrain: terrainUrl,
   cast: castUrl,
   red: redUrl,
   cutaway: cutawayUrl,
-  west: westUrl,
 } as const;
 
 export type ImageKey = keyof typeof IMAGES;
@@ -101,15 +97,7 @@ export function frameFor(kind: string): string {
 /** Crop of the desk inside the cutaway painting (x, y, w, h in source pixels). */
 export const DESK_FRAME = [333, 811, 560, 231] as const;
 
-export const ROOF_COLORS: Record<string, string> = {
-  coral: '#df744d',
-  mint: '#69a28a',
-  blue: '#5e73ab',
-  plum: '#9a6d9b',
-};
-
-/** Fixed spots in the painting that effects anchor to: the bench and the fountain's upper basin. */
+/** World-space anchor for the fountain effect. */
 export const SCENE_SPOTS = {
-  benchNpc: { x: 1458, y: 642 },
   fountainMist: { x: 1327, y: 629 },
 } as const;
