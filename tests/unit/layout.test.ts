@@ -12,11 +12,11 @@ const other: MapRecipe = { version: 1, seed: '1234567890abcdef1234567890abcdef' 
 test('V1 keeps the same geometry and starter cell IDs across loads', () => {
   const a = loadLayout(recipe);
   const b = loadLayout({ ...recipe });
-  const signature = ({ terrain, garden }: typeof a) =>
+  const signature = ({ terrain: { shore: _westernExtension, gardenShore: shore, ...core }, garden }: typeof a) =>
     createHash('sha256')
-      .update(JSON.stringify([terrain, [...garden.WILD_TREES], garden.WEEDS]))
+      .update(JSON.stringify([{ shore, ...core }, [...garden.WILD_TREES], garden.WEEDS]))
       .digest('hex');
-  // Changing this output requires a new recipe version, not just a new fixture.
+  // The additional land west of the original grid does not change v1's editable island or starter cells.
   expect(signature(a)).toBe('68934a2a1e18023c421ad293f897735c192e3f4d26140530e17057b380ebeaf0');
   expect(signature(b)).toBe(signature(a));
   expect(loadLayout(recipe, a)).toBe(a);

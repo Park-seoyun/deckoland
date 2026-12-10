@@ -17,6 +17,7 @@ import {
   TOKEN_BUCKET,
   TOKEN_PATTERN,
   TOKEN_REFILL_PER_MS,
+  WORLD_TITLE_MAX_LENGTH,
 } from '../shared/content';
 import { legacyLayout, loadLayout } from '../shared/layout';
 import { newMapRecipe } from '../shared/map-recipe';
@@ -31,6 +32,7 @@ import {
   type ServerMessage,
 } from '../shared/protocol';
 import { villageMap } from '../shared/village';
+import { houseBlocked } from '../shared/walkable';
 import {
   authenticationOptions,
   PASSKEY_SESSION_MS,
@@ -232,13 +234,22 @@ export class VillageSpace extends DurableObject {
     let profile = space.profiles.find(
       (p) => p.hash === supplied || (p.passkeySession?.hash === session && p.passkeySession.until > time),
     );
-    if (!profile && (input.session != null || input.token != null)) {
-      this.send(ws, { type: 'error', message: '저장된 연결을 확인하지 못했어. 패스키로 다시 들어와 줘.' });
+    if (!profile && (input.resume === true || input.session != null || input.token != null)) {
+      this.send(ws, {
+        type: 'error',
+        message: '저장된 주민 정보를 확인하지 못했어. 처음 들어간 브라우저나 패스키로 다시 시도해 줘.',
+      });
       ws.close(1008, 'invalid saved profile');
+      return;
+    }
+    if (!profile && input.create === true && space.profiles.length) {
+      this.send(ws, { type: 'error', message: '이미 만들어진 월드야. 새 월드를 다시 만들어 줘.' });
+      ws.close(1008, 'space exists');
       return;
     }
     const first = !profile;
     if (!profile) {
+      if (!space.profiles.length) space.title = cleanText(input.title, WORLD_TITLE_MAX_LENGTH) ?? `${name}의 마을`;
       // Explicit creation of an empty space is the only time its geography can change.
       if (!space.profiles.length && input.create === true) space.map ??= newMapRecipe();
       profile = createProfile(generated, space.profiles.length, name);
@@ -267,7 +278,7 @@ export class VillageSpace extends DurableObject {
       return;
     }
     if ((first && space.profiles.length >= MAX_PLAYERS) || active.length >= MAX_PLAYERS) {
-      this.send(ws, { type: 'error', message: '이 공간의 집 네 채가 모두 사용 중이야.' });
+      this.send(ws, { type: 'error', message: `이 월드는 주민 ${MAX_PLAYERS}명이 모두 찼어.` });
       ws.close(1008, 'room full');
       return;
     }
@@ -284,7 +295,8 @@ export class VillageSpace extends DurableObject {
     delete attachment.joinBy;
     delete attachment.passkey;
     const user: Connected = { ws, profile, player: attachment.player, attachment };
-    if (!isBusy(profile, time)) setDoor(user, this.layoutFor(space).walking);
+    const { walking } = this.layoutFor(space);
+    if (!isBusy(profile, time)) setDoor(user, walking);
     ws.serializeAttachment(attachment);
 
     this.send(ws, {
@@ -299,8 +311,22 @@ export class VillageSpace extends DurableObject {
       self: selfState(profile, time),
       world: worldState(space, time),
     } satisfies ServerMessage);
-    this.share({ type: 'presence', ...presence(user, time) }, ws);
     if (changed) this.broadcastWorld(space, time, ws);
+    if (first) {
+      // A walker on a newly built footprint stands just outside it, rather than getting stuck indoors.
+      const slots = space.profiles.map((p) => p.slot);
+      for (const peer of active) {
+        const { x, y } = peer.player;
+        if (x == null || y == null || !houseBlocked(x, y, [profile.slot])) continue;
+        Object.assign(
+          peer.player,
+          walking.arrival({ x, y }, (a, b) => walking.clear(a, b, slots)),
+        );
+        peer.ws.serializeAttachment(peer.attachment);
+        this.share({ type: 'presence', ...presence(peer, time) }, peer.ws);
+      }
+    }
+    this.share({ type: 'presence', ...presence(user, time) }, ws);
     this.ctx.waitUntil(this.schedule());
   }
 
@@ -522,7 +548,15 @@ export class VillageSpace extends DurableObject {
         return;
       const x = Math.round(rawX * 10) / 10;
       const y = Math.round(rawY * 10) / 10;
-      if (player.x === x && player.y === y && !!player.sleeping === sleeping) return;
+      if (
+        houseBlocked(
+          x,
+          y,
+          space.profiles.map((p) => p.slot),
+        ) ||
+        (player.x === x && player.y === y && !!player.sleeping === sleeping)
+      )
+        return;
       player.x = x;
       player.y = y;
       player.sleeping = sleeping;

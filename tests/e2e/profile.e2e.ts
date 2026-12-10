@@ -37,10 +37,11 @@ test('renames an existing resident and resumes the same house with a passkey on 
     const first = await desktop.newPage();
     const registered = await virtualPasskey(first);
     await first.goto('/?test&intro');
+    await first.click('#arrival-new');
+    await first.fill('#world-name', '함께 사는 섬');
     await first.locator('#arrival-name').fill('민트');
     await first.locator('[name="arrival-kind"][value="blue"]').check();
-    await first.getByRole('button', { name: '다음' }).click();
-    await first.getByRole('button', { name: '새 마을 만들기' }).click();
+    await first.click('#world-submit');
     await expect(first.locator('#arrival')).toBeHidden();
     await menu(first, '꾸미기');
     await first.selectOption('#roof', 'mint');
@@ -80,8 +81,7 @@ test('renames an existing resident and resumes the same house with a passkey on 
     await expect(second.locator('#arrival')).toBeVisible();
 
     await first.keyboard.press('Escape');
-    await menu(first, '초대·참가');
-    await first.getByRole('button', { name: '마을 나가기' }).click();
+    await menu(first, '월드 나가기');
     await second.getByRole('button', { name: '패스키로 입장' }).tap();
     await expect(second.locator('#arrival')).toBeHidden();
     await expect(second.locator('#field canvas')).toBeFocused();
@@ -94,9 +94,13 @@ test('renames an existing resident and resumes the same house with a passkey on 
     await expect(second.locator('#kind')).toHaveValue('blue');
     await expect(second.locator('#roof')).toHaveValue('mint');
     expect(await second.evaluate(() => window.deckoTest.get().slot)).toBe(0);
-    expect(await second.evaluate(() => Object.keys(localStorage).some((key) => key.endsWith('-room-tokens')))).toBe(
-      false,
-    );
+    expect(await second.evaluate(() => localStorage.getItem('deckoland-worlds'))).not.toContain('"token"');
+    await second.keyboard.press('Escape');
+    await menu(second, '월드 나가기');
+    await second.getByRole('button', { name: '함께 사는 섬 내가 만든 월드' }).tap();
+    await second.getByRole('button', { name: '패스키로 입장' }).tap();
+    await expect(second.locator('#arrival')).toBeHidden();
+    expect(await second.evaluate(() => window.deckoTest.get().slot)).toBe(0);
   } finally {
     await desktop.close();
     await phone.close();
@@ -105,15 +109,17 @@ test('renames an existing resident and resumes the same house with a passkey on 
 
 test('renaming a solo resident survives reload without offering passkey registration', async ({ page }) => {
   await page.goto('/?test&intro');
+  await page.click('#arrival-solo');
+  await page.fill('#world-name', '숲의 섬');
   await page.locator('#arrival-name').fill('풀잎');
-  await page.getByRole('button', { name: '다음' }).click();
-  await page.getByRole('button', { name: '혼자 시작하기' }).click();
+  await page.click('#world-submit');
   await menu(page, '내 덱코');
   await expect(page.getByRole('button', { name: '패스키 등록' })).toBeHidden();
   await page.locator('#profileName').fill('새싹');
   await page.getByRole('button', { name: '이름 저장' }).click();
   await expect(page.locator('#rename-status')).toHaveText('이름을 바꿨어.');
   await page.reload();
+  await page.getByRole('button', { name: '숲의 섬', exact: true }).click();
   await menu(page, '내 덱코');
   await expect(page.locator('#profileName')).toHaveValue('새싹');
 });

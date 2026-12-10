@@ -1,4 +1,4 @@
-import { onIsland, POND, SHORE } from './island';
+import { BASE_SHORE, extendWest, onIsland, POND, SHORE } from './island';
 import type { Circle, Place, Point } from './map';
 import { type MapRecipe, seededRandom } from './map-recipe';
 import { type Shrub, scenery } from './scenery';
@@ -6,6 +6,7 @@ import { villageMap } from './village';
 
 export interface Terrain {
   shore: readonly Point[];
+  gardenShore: readonly Point[];
   pond: Point & { rx: number; ry: number };
   river: readonly Point[];
   roots: readonly Circle[];
@@ -15,6 +16,7 @@ export interface Terrain {
 
 export const legacyTerrain: Terrain = {
   shore: SHORE,
+  gardenShore: BASE_SHORE,
   pond: POND,
   river: villageMap.river,
   roots: villageMap.roots,
@@ -41,7 +43,7 @@ export function riverEdges(river: readonly Point[], y: number): [number, number]
 export function createTerrain(recipe: MapRecipe): Terrain {
   const rng = seededRandom(recipe.seed, 'terrain-v1');
   const between = (min: number, max: number) => Math.round(min + rng() * (max - min));
-  const shore = SHORE.map(({ x, y }) => ({
+  const baseShore = BASE_SHORE.map(({ x, y }) => ({
     x: Math.max(-1229, Math.min(1650, x + between(-70, 70))),
     y: Math.max(-478, Math.min(1426, y + between(-75, 75))),
   }));
@@ -65,7 +67,7 @@ export function createTerrain(recipe: MapRecipe): Terrain {
   const spaced = (p: Point, others: readonly Point[], gap: number) =>
     others.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= gap);
   const dry = (x: number, y: number) => {
-    if (!onIsland(x, y, shore) || Math.hypot((x - pond.x) / pond.rx, (y - pond.y) / pond.ry) < 1) return false;
+    if (!onIsland(x, y, baseShore) || Math.hypot((x - pond.x) / pond.rx, (y - pond.y) / pond.ry) < 1) return false;
     const [left, right] = riverEdges(river, y);
     return x <= left - 6 || x >= right + 6;
   };
@@ -91,5 +93,5 @@ export function createTerrain(recipe: MapRecipe): Terrain {
       else roots.push({ ...p, r: between(22, 30) });
     }
   }
-  return { shore, pond, river, roots, shrubs, places };
+  return { shore: extendWest(baseShore), gardenShore: baseShore, pond, river, roots, shrubs, places };
 }

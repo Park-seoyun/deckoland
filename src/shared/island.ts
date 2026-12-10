@@ -1,6 +1,7 @@
-import type { Point, Rect, VillageMap } from './map';
+import type { Home, Point, Rect, Room, VillageMap } from './map';
 
-export const SHORE: readonly Point[] = [
+// Recipe v1 starts from these original vertices; their order determines the seed's random draws.
+export const BASE_SHORE: readonly Point[] = [
   [-665, -428],
   [-245, -458],
   [96, -422],
@@ -30,6 +31,21 @@ export const SHORE: readonly Point[] = [
   [-897, -321],
 ].map(([x, y]) => ({ x: x!, y: y! }));
 
+export function extendWest(shore: readonly Point[]): Point[] {
+  // Insert the coast extension outside the original editable grid. Keep the original adjoining vertices.
+  return [
+    ...shore.slice(0, 22),
+    { x: -1452, y: 979 },
+    { x: -1530, y: 816 },
+    { x: -1546, y: 602 },
+    { x: -1575, y: 365 },
+    { x: -1512, y: 135 },
+    ...shore.slice(26),
+  ];
+}
+
+export const SHORE = extendWest(BASE_SHORE);
+
 export const POND = { x: -387, y: -265, rx: 130, ry: 61 } as const;
 
 export const HOME_SIZE = { w: 187, h: 151 } as const;
@@ -42,7 +58,7 @@ export function houseFootprint(door: Point): Rect {
   return { x: box.x + 18, y: door.y - 61, w: box.w - 36, h: 49 };
 }
 
-export function onIsland(x: number, y: number, shore = SHORE): boolean {
+export function onIsland(x: number, y: number, shore: readonly Point[] = SHORE): boolean {
   let land = false;
   for (let i = 0, j = shore.length - 1; i < shore.length; j = i++) {
     const a = shore[i]!;
@@ -50,6 +66,29 @@ export function onIsland(x: number, y: number, shore = SHORE): boolean {
     if (a.y > y !== b.y > y && x < a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y)) land = !land;
   }
   return land;
+}
+
+// New lots sit west of the old editable grid so existing gardens never have to move.
+const WESTERN_LOTS: readonly Point[] = [
+  { x: -1350, y: 350 },
+  { x: -1350, y: 677 },
+];
+
+function westernLot(door: Point, slot: number): { home: Home; room: Room } {
+  const { x, y, w } = houseBox(door);
+  const cx = x + w / 2;
+  const cy = door.y - 96;
+  const roof = [
+    { x, y: y + 72 },
+    { x: x + 46, y: y + 28 },
+    { x: x + 148, y: y + 22 },
+    { x: x + 181, y: y + 65 },
+    { x: x + 79, y: y + 74 },
+  ];
+  return {
+    home: { slot, door, roof, decor: { x: door.x + 53, y: door.y }, tag: { x: cx, y } },
+    room: { slot, cx, cy, rect: { x: cx - 107, y: cy - 114, w: 214, h: 228 }, wall: roof },
+  };
 }
 
 /** Extend the original valley without renumbering occupied cells or moving doors. */
@@ -81,10 +120,14 @@ export function surroundVillage(map: VillageMap): VillageMap {
     [1170, -504],
   ]);
   const { fount: _removedFountain, ...places } = map.places;
+  const x = -1626;
+  const lots = WESTERN_LOTS.map((door, i) => westernLot(door, map.homes.length + i));
   return {
     ...map,
     height: 1980,
-    bounds: { ...map.bounds, y: -504, h: 1980 },
+    bounds: { x, y: -504, w: map.bounds.x + map.bounds.w - x, h: 1980 },
+    homes: [...map.homes, ...lots.map(({ home }) => home)],
+    rooms: [...map.rooms, ...lots.map(({ room }) => room)],
     river,
     places: {
       ...places,

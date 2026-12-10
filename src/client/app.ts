@@ -28,12 +28,14 @@ import { type MapRecipe, mapRecipeSchema, newMapRecipe } from '../shared/map-rec
 import { canSpend, type Pocket, pocketSchema, settlePocket, starterPocket } from '../shared/pocket';
 import type { ChatEntry, Presence, SelfState, WorldState } from '../shared/protocol';
 import { type Point, villageMap } from '../shared/village';
+import { houseBlocked } from '../shared/walkable';
 import { Sound } from './audio';
 import { el } from './ui/dom';
 import { plan } from './world';
+import { type Identity, LEGACY_SOLO, loadObject, soloKey, storeObject, VIEW_KEY, WorldLibrary } from './world-library';
 
 export type NetStatus = 'solo' | 'connecting' | 'online' | 'reconnecting';
-export type ModalName = 'menu' | 'style' | 'settings' | 'join' | 'bag' | 'map' | 'profile';
+export type ModalName = 'menu' | 'style' | 'settings' | 'residents' | 'bag' | 'map' | 'profile';
 export type ActionKey =
   | 'rename'
   | 'focus-start'
@@ -55,9 +57,8 @@ export interface SoloMessage {
 }
 
 /** The player's own profile, as saved in this browser for solo play. */
-export interface Profile {
+export interface Profile extends Identity {
   map?: MapRecipe;
-  name: string;
   coins: number;
   /** Epoch start of the current solo focus session, or 0. */
   start: number;
@@ -71,8 +72,6 @@ export interface Profile {
   pocket: Pocket;
   ground: GroundState;
   messages: SoloMessage[];
-  kind: string;
-  color: string;
   accessory: string;
   roof: string;
   decor: string;
@@ -109,10 +108,6 @@ export interface Place extends Point {
   label?: string;
 }
 
-/** Same localStorage key as the prototype, so existing saves carry over. */
-const SAVE_KEY = 'decko-village-riverside-v2';
-export const TOKEN_KEY = `${SAVE_KEY}-room-tokens`;
-
 export const defaultProfile = (): Profile => ({
   name: '',
   coins: STARTING_COINS,
@@ -137,34 +132,23 @@ export const defaultProfile = (): Profile => ({
   lowMotion: false,
 });
 
-function readSaved(key: string): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
-    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
+function viewSettings(raw: Record<string, unknown>) {
+  const { time, weather, lowMotion } = raw;
+  return {
+    ...((time === 'auto' || time === 'day' || time === 'evening' || time === 'night') && { time }),
+    ...((weather === 'auto' || weather === 'clear' || weather === 'rain' || weather === 'snow') && { weather }),
+    ...(typeof lowMotion === 'boolean' && { lowMotion }),
+  } satisfies Partial<Profile>;
 }
 
 export class Game {
-  private readonly soloSave = readSaved(SAVE_KEY);
-  private soloInitialized = Object.keys(this.soloSave).length > 0;
-  state: Profile = (() => {
-    const { ground, plots, pocket, map, ...other } = this.soloSave;
-    const loaded = groundSchema.safeParse(ground);
-    const savedPocket = pocketSchema.safeParse(pocket);
-    return {
-      ...defaultProfile(),
-      ...other,
-      map: mapRecipeSchema.safeParse(map).data,
-      fishing: null,
-      pocket: savedPocket.success ? savedPocket.data : starterPocket(),
-      ground: loaded.success ? loaded.data : expandLegacyBeds(plots),
-    };
-  })();
-  /** The solo profile, parked while online. */
-  soloState: Profile = this.state;
-  layout = loadLayout(this.state.map);
+  readonly library = new WorldLibrary();
+  private view = { ...viewSettings(loadObject(LEGACY_SOLO)), ...viewSettings(loadObject(VIEW_KEY)) };
+  state: Profile = this.freshState();
+  layout = loadLayout();
+  soloId: string | null = null;
+  worldTitle = '';
+  homeSlots: readonly number[] = [];
   slot = 0;
   /** My player id inside the shared space, or null while solo. */
   owner: string | null = null;
@@ -217,20 +201,11 @@ export class Game {
   lastWave = 0;
   spaceEvents: { msg: string; expires: number }[] = [];
   worldReady = false;
-  roomTokens: Record<string, string> = {};
   places: Record<string, Place> = {};
   readonly sound = new Sound();
 
   constructor() {
-    try {
-      const tokens: unknown = JSON.parse(localStorage.getItem(TOKEN_KEY) ?? 'null');
-      if (tokens && typeof tokens === 'object') this.roomTokens = tokens as Record<string, string>;
-    } catch {
-      // No saved tokens.
-    }
     this.refreshPlaces();
-    if (this.layout.recipe || this.state.start) this.setSlot(0);
-    if (this.state.start) queueMicrotask(() => this.sync());
   }
 
   private refreshPlaces(): void {
@@ -245,6 +220,10 @@ export class Game {
     delete this.places.picnic;
   }
 
+  freshState(): Profile {
+    return { ...defaultProfile(), ...this.view };
+  }
+
   useMap(recipe?: MapRecipe): void {
     const next = loadLayout(recipe, this.layout);
     if (next === this.layout) return;
@@ -253,16 +232,29 @@ export class Game {
     this.fx = [];
   }
 
-  private initializeSoloMap(): void {
-    if (this.soloInitialized) return;
-    this.soloInitialized = true;
-    this.soloState.map = newMapRecipe();
-  }
-
-  startSolo(): void {
-    this.initializeSoloMap();
-    this.useMap(this.soloState.map);
+  openSolo(id: string, title: string, identity?: Identity): boolean {
+    const { ground, plots, pocket, messages, map, ...other } = loadObject(soloKey(id));
+    const loaded = groundSchema.safeParse(ground);
+    const savedPocket = pocketSchema.safeParse(pocket);
+    this.state = {
+      ...defaultProfile(),
+      ...other,
+      ...this.view,
+      ...identity,
+      map: identity ? newMapRecipe() : mapRecipeSchema.safeParse(map).data,
+      fishing: null,
+      messages: Array.isArray(messages) ? messages.filter((m) => m?.who === '나' && typeof m.text === 'string') : [],
+      pocket: savedPocket.success ? savedPocket.data : starterPocket(),
+      ground: loaded.success ? loaded.data : expandLegacyBeds(plots),
+    };
+    this.soloId = id;
+    this.worldTitle = title;
+    this.homeSlots = [0];
+    this.useMap(this.state.map);
     this.setSlot(0);
+    this.sync();
+    const saved = this.save();
+    return this.library.remember({ mode: 'solo', id, title }) && saved;
   }
 
   homePlace(slot: number): Point {
@@ -275,22 +267,14 @@ export class Game {
     return { x: home.decor.x + 18, y: home.door.y };
   }
 
-  save(): void {
-    try {
-      if (this.owner) {
-        this.initializeSoloMap();
-        this.soloState.time = this.state.time;
-        this.soloState.weather = this.state.weather;
-        this.soloState.lowMotion = this.state.lowMotion;
-        localStorage.setItem(SAVE_KEY, JSON.stringify(this.soloState));
-      } else localStorage.setItem(SAVE_KEY, JSON.stringify(this.state));
-    } catch {
-      // Storage is full or blocked; the session still works.
-    }
+  save(): boolean {
+    return this.soloId === null || storeObject(soloKey(this.soloId), this.state);
   }
 
-  tokenKey(room: string, name: string): string {
-    return `${room.toLowerCase()}|${name.normalize('NFC')}`;
+  saveView(): void {
+    this.view = viewSettings({ ...this.state });
+    storeObject(VIEW_KEY, this.view);
+    this.save();
   }
 
   get indoors(): boolean {
@@ -346,18 +330,6 @@ export class Game {
     else if (this.netStatus === 'solo') this.autoWorking = true;
   }
 
-  saveRoomToken(room: string, name: string, token: string): void {
-    const key = this.tokenKey(room, name);
-    // Don't overwrite another local resident's token if two names collide.
-    if (this.roomTokens[key]) return;
-    this.roomTokens[key] = token;
-    try {
-      localStorage.setItem(TOKEN_KEY, JSON.stringify(this.roomTokens));
-    } catch {
-      // Storage blocked; the token lasts for this session only.
-    }
-  }
-
   /** Server time, corrected by the latest observed clock skew. */
   worldNow(): number {
     return Date.now() + (this.owner ? this.clockSkew : 0);
@@ -396,7 +368,8 @@ export class Game {
     this.onlineSelf = self;
     if (self.name) {
       this.state.name = this.profileName = self.name;
-      if (this.guestToken) this.saveRoomToken(this.activeRoom, self.name, this.guestToken);
+      const saved = this.library.shared(this.activeRoom);
+      if (saved && saved.name !== self.name) this.library.remember({ ...saved, name: self.name });
     }
     for (const k of [
       'coins',
@@ -430,9 +403,17 @@ export class Game {
     if (!w) return;
     if (Number.isFinite(w.serverNow)) this.clockSkew = w.serverNow! - Date.now();
     if (this.worldState && w.rev < this.worldState.rev) return;
+    const slots = w.homes.map((home) => home.slot);
+    const built = slots.filter((slot) => !this.homeSlots.includes(slot));
+    this.homeSlots = slots;
     this.worldState = w;
     this.state.ground = w.ground ?? expandLegacyBeds(w.plots);
     this.worldReady = true;
+    if (!this.arriving && built.length) {
+      if (houseBlocked(this.p.x, this.p.y, built))
+        this.p = this.layout.walking.arrival(this.p, (x, y) => this.isClear(x, y));
+      if (this.target) this.go(this.target.goal, this.target.action);
+    }
   }
 
   /** Sends an action to the server, at most once per key until the result arrives. */
@@ -803,6 +784,8 @@ export class Game {
 
   /** Whether a tap on the ground is on walkable ground (used when resuming). */
   isClear(x: number, y: number): boolean {
-    return this.layout.walking.clear(x, y) && !this.layout.garden.blockedByObject(this.state.ground, x, y);
+    return (
+      this.layout.walking.clear(x, y, this.homeSlots) && !this.layout.garden.blockedByObject(this.state.ground, x, y)
+    );
   }
 }

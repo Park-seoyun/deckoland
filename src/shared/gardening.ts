@@ -105,7 +105,7 @@ function legacyTrees(): Map<number, GridObject> {
 
 export type Garden = ReturnType<typeof createGarden>;
 
-export function createGarden({ brushesShrub, clear }: Walkable, recipe?: MapRecipe) {
+export function createGarden({ brushesShrub, clear, gardenClear }: Walkable, recipe?: MapRecipe) {
   function workable(p: Point): boolean {
     if (inRect(BRIDGE_RESERVE, p.x, p.y)) return false;
     if (
@@ -115,7 +115,7 @@ export function createGarden({ brushesShrub, clear }: Walkable, recipe?: MapReci
       )
     )
       return false;
-    return !brushesShrub(p.x, p.y) && clear(p.x, p.y);
+    return !brushesShrub(p.x, p.y) && gardenClear(p.x, p.y);
   }
 
   const editable = new Set<number>();
