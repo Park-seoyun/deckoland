@@ -40,8 +40,9 @@ import { el } from './ui/dom';
 import { clear, isWater, plan } from './world';
 
 export type NetStatus = 'solo' | 'connecting' | 'online' | 'reconnecting';
-export type ModalName = 'menu' | 'style' | 'settings' | 'join' | 'bag' | 'map';
+export type ModalName = 'menu' | 'style' | 'settings' | 'join' | 'bag' | 'map' | 'profile';
 export type ActionKey =
+  | 'rename'
   | 'focus-start'
   | 'focus-stop'
   | 'auto-work-start'
@@ -204,6 +205,8 @@ export class Game {
   retryTimer = 0;
   roomName = '';
   profileName = '';
+  guestToken?: string;
+  passkeySession?: string;
   worldState: (WorldState & { serverNow?: number }) | null = null;
   onlineSelf: SelfState | null = null;
   clockSkew = 0;
@@ -322,6 +325,18 @@ export class Game {
     else if (this.netStatus === 'solo') this.autoWorking = true;
   }
 
+  saveRoomToken(room: string, name: string, token: string): void {
+    const key = this.tokenKey(room, name);
+    // Don't overwrite another local resident's token if two names collide.
+    if (this.roomTokens[key]) return;
+    this.roomTokens[key] = token;
+    try {
+      localStorage.setItem(TOKEN_KEY, JSON.stringify(this.roomTokens));
+    } catch {
+      // Storage blocked; the token lasts for this session only.
+    }
+  }
+
   /** Server time, corrected by the latest observed clock skew. */
   worldNow(): number {
     return Date.now() + (this.owner ? this.clockSkew : 0);
@@ -358,6 +373,10 @@ export class Game {
   /** Applies the server's view of my profile. */
   palette(self: SelfState): void {
     this.onlineSelf = self;
+    if (self.name) {
+      this.state.name = this.profileName = self.name;
+      if (this.guestToken) this.saveRoomToken(this.activeRoom, self.name, this.guestToken);
+    }
     for (const k of [
       'coins',
       'bought',
