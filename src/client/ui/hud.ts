@@ -2,17 +2,32 @@
 import { avatarColor } from '../../shared/avatar';
 import { FOCUS_MS, MAX_PLAYERS } from '../../shared/content';
 import type { Tool } from '../../shared/gardening';
-import { SHOP_ITEMS } from '../../shared/shop';
+import { isGear } from '../../shared/gear';
+import { shopItems } from '../../shared/shop';
 import type { Game, ModalName, Profile } from '../app';
 import { leaveWorld, type NetHooks } from '../net';
 import { canUsePasskeys } from '../passkeys';
+import { previewPrefix } from '../preview-mode';
 import type { PropsPainter } from '../render/props';
 import { forecast, type Sky } from '../render/weather';
+import { loadObject, storeObject } from '../world-library';
 import { arrival, inviteCode, inviteLink } from './arrival';
 import { buttonEl, canvasEl, el, inputEl, selectEl } from './dom';
 import { Input } from './input';
+import {
+  arrangeBag,
+  BAG_SIZE,
+  decodeBag,
+  ITEM_LABEL,
+  type Item,
+  itemCount,
+  itemTool,
+  QUICK_COUNT,
+  resourceArt,
+} from './inventory';
 import { mapClick, paintMap } from './island-map';
 import { villageMail } from './mail';
+import { toolArt } from './tool-art';
 
 /** Seeds and the doorstep pot have no bag stamp; a small drawn icon stands in. */
 function drawShopIcon(canvas: HTMLCanvasElement, id: string): void {
@@ -112,11 +127,238 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   const chatToggle = buttonEl('chatToggle');
   const chatInput = inputEl('chatInput');
   let displayedUnread = 0;
+  const slotNav = el('quickSlots');
+  const slotsPicker = el('bagSlots');
+  const bagButton = buttonEl('islandBagButton');
+  const inventoryHint = el('inventoryHint');
+  const legacyBarButtons = toolButtons.filter((b) => b.closest('#toolBar'));
+  const legacyBag = document.querySelector<HTMLElement>('.bag-legacy')!;
+  let slots = decodeBag(undefined);
+  let slotsKey = '';
+  let activeSlot = -1;
+  let moving = -1;
+  let drag:
+    | { from: number; pointer: number; x: number; y: number; ghost?: HTMLElement; over?: HTMLElement }
+    | undefined;
+  let swallowDragClick = false;
+  let drawnStock = '';
+
+  function readSlots(): void {
+    const key = `${previewPrefix}slots:${game.soloId ?? game.activeRoom}:${game.slot}`;
+    if ((game.soloId || game.activeRoom) && key !== slotsKey) {
+      slotsKey = key;
+      slots = decodeBag(loadObject(key).items);
+      activeSlot = moving = -1;
+      drawnStock = '';
+    }
+    const { pocket, harvest, fruit, fish, bought, potted } = game.state;
+    const stock = JSON.stringify([pocket, harvest, fruit, fish, bought, potted]);
+    if (stock !== drawnStock) {
+      const equipped = slots[activeSlot];
+      slots = arrangeBag(slots, (item) => itemCount(game.state, item));
+      drawnStock = stock;
+      if (equipped && !slots.includes(equipped)) {
+        activeSlot = -1;
+        game.tool = 'hand';
+      }
+    }
+  }
+
+  function itemCell() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'quick-item';
+    const art = document.createElement('span');
+    art.className = 'quick-art';
+    art.setAttribute('aria-hidden', 'true');
+    const count = document.createElement('span');
+    count.className = 'item-count';
+    count.setAttribute('aria-hidden', 'true');
+    button.append(art, count);
+    return { button, art, count };
+  }
+  const hotbar = Array.from({ length: QUICK_COUNT }, (_, i) => {
+    const cell = itemCell();
+    cell.button.dataset.quickSlot = String(i);
+    const key = document.createElement('kbd');
+    key.setAttribute('aria-hidden', 'true');
+    key.textContent = String(i + 1);
+    cell.button.append(key);
+    cell.button.onclick = () => useSlot(i);
+    slotNav.append(cell.button);
+    return { ...cell, key };
+  });
+  const bagCells = Array.from({ length: BAG_SIZE }, (_, i) => {
+    const cell = itemCell();
+    cell.button.dataset.bagCell = String(i);
+    if (i < QUICK_COUNT) cell.button.dataset.quickRow = '';
+    cell.button.onclick = () => {
+      if (swallowDragClick) return;
+      if (moving < 0) moving = slots[i] ? i : -1;
+      else if (moving !== i) {
+        moveItem(moving, i);
+        return;
+      } else moving = -1;
+      drawSlots();
+    };
+    slotsPicker.append(cell.button);
+    return cell;
+  });
+
+  function moveItem(from: number, to: number): void {
+    if (from === to || !slots[from]) return;
+    [slots[from], slots[to]] = [slots[to] ?? null, slots[from] ?? null];
+    if (activeSlot === from || activeSlot === to) {
+      const next = activeSlot === from ? to : from;
+      activeSlot = next < QUICK_COUNT ? next : -1;
+      if (activeSlot < 0) game.tool = 'hand';
+    }
+    if (slotsKey) storeObject(slotsKey, { items: slots });
+    moving = -1;
+    drawSlots();
+  }
+
+  const bagCellAt = (x: number, y: number): HTMLElement | undefined => {
+    const cell = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-bag-cell]');
+    return cell && slotsPicker.contains(cell) ? cell : undefined;
+  };
+  slotsPicker.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    const cell = bagCellAt(e.clientX, e.clientY);
+    if (!cell) return;
+    const from = Number(cell.dataset.bagCell);
+    if (slots[from]) {
+      drag = { from, pointer: e.pointerId, x: e.clientX, y: e.clientY };
+      cell.setPointerCapture(e.pointerId);
+    }
+  });
+  slotsPicker.addEventListener('pointermove', (e) => {
+    if (!drag || drag.pointer !== e.pointerId) return;
+    if (!drag.ghost) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+      const original = bagCells[drag.from]!;
+      drag.ghost = document.createElement('span');
+      drag.ghost.className = 'inventory-ghost';
+      const item = slots[drag.from] ?? null;
+      const art = document.createElement('span');
+      art.className = 'quick-art';
+      drawSlotArt(art, item);
+      drag.ghost.append(art);
+      drawer.append(drag.ghost);
+      original.button.dataset.dragging = '';
+      moving = -1;
+      drawSlots();
+    }
+    const next = bagCellAt(e.clientX, e.clientY);
+    if (drag.over !== next) {
+      drag.over?.removeAttribute('data-drop');
+      drag.over = next;
+      if (next) next.dataset.drop = '';
+    }
+    drag.ghost.style.left = `${e.clientX}px`;
+    drag.ghost.style.top = `${e.clientY}px`;
+  });
+  function finishDrag(e?: PointerEvent, drop = false): void {
+    if (!drag || (e && drag.pointer !== e.pointerId)) return;
+    if (drag.ghost) {
+      const cell = e && drop ? bagCellAt(e.clientX, e.clientY) : undefined;
+      drag.ghost.remove();
+      bagCells[drag.from]!.button.removeAttribute('data-dragging');
+      drag.over?.removeAttribute('data-drop');
+      if (cell) moveItem(drag.from, Number(cell.dataset.bagCell));
+      swallowDragClick = true;
+      setTimeout(() => {
+        swallowDragClick = false;
+      }, 0);
+    }
+    drag = undefined;
+  }
+  slotsPicker.addEventListener('pointerup', (e) => finishDrag(e, true));
+  slotsPicker.addEventListener('pointercancel', (e) => finishDrag(e));
+  slotsPicker.addEventListener('lostpointercapture', (e) => finishDrag(e));
+  slotsPicker.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  function drawSlotArt(art: HTMLElement, item: Item | null): void {
+    if (art.dataset.item === (item ?? 'empty')) return;
+    art.replaceChildren();
+    art.dataset.item = item ?? 'empty';
+    if (!item) return;
+    if (isGear(item)) art.innerHTML = toolArt(item);
+    else if (item === 'harvest' || item === 'fruit' || item === 'fish') art.innerHTML = resourceArt(item);
+    else {
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 84;
+      painter.itemPreview(canvas, item === 'pot' ? 'planter' : item);
+      art.append(canvas);
+    }
+  }
+  function drawCell(cell: ReturnType<typeof itemCell>, i: number, outside: boolean): void {
+    const item = slots[i] ?? null;
+    const count = item ? itemCount(game.state, item) : 0;
+    const label = item ? ITEM_LABEL[item] : '비어 있음';
+    const aria = `${outside ? '슬롯' : '가방'} ${i + 1}: ${label}${count > 1 ? `, ${count}개` : ''}`;
+    if (cell.button.getAttribute('aria-label') !== aria) cell.button.setAttribute('aria-label', aria);
+    cell.button.setAttribute(
+      'aria-pressed',
+      String(outside ? i === activeSlot && !!itemTool(item) && item === game.tool : i === moving),
+    );
+    cell.button.toggleAttribute('data-empty', !item);
+    if (cell.count.textContent !== (count > 1 ? String(count) : ''))
+      cell.count.textContent = count > 1 ? String(count) : '';
+    drawSlotArt(cell.art, item);
+  }
+
+  function drawSlots(): void {
+    const show = game.gearMode;
+    slotNav.hidden = slotsPicker.hidden = bagButton.hidden = inventoryHint.hidden = !show;
+    legacyBag.hidden = show;
+    document.body.toggleAttribute('data-gear-slots', show);
+    for (const b of legacyBarButtons) b.hidden = show;
+    buttonEl('bagButton').hidden = show;
+    el('equipped').hidden = show && game.tool === 'hand';
+    if (!show) return;
+    readSlots();
+    for (const [i, cell] of hotbar.entries()) {
+      drawCell(cell, i, true);
+      cell.key.hidden = !slots[i];
+    }
+    if (game.modal !== 'bag') return;
+    for (const [i, cell] of bagCells.entries()) drawCell(cell, i, false);
+    inventoryHint.textContent = moving >= 0 ? '옮길 칸을 골라요.' : '물건을 끌어서 옮겨요.';
+  }
+
+  function useSlot(index: number): void {
+    if (game.indoors || index < 0 || index >= QUICK_COUNT) return;
+    readSlots();
+    const tool = itemTool(slots[index]);
+    if (!tool || !game.canEquip(tool)) {
+      openPanel('bag');
+      bagCells[index]?.button.focus();
+      return;
+    }
+    if (activeSlot === index && game.tool === tool) {
+      activeSlot = -1;
+      equip('hand');
+    } else {
+      activeSlot = index;
+      equip(tool);
+    }
+  }
+  function cycleSlot(direction: number): void {
+    const from = activeSlot < 0 ? (direction > 0 ? -1 : 0) : activeSlot;
+    for (let offset = 1; offset <= QUICK_COUNT; offset++) {
+      const i = (from + direction * offset + QUICK_COUNT * 2) % QUICK_COUNT;
+      if (itemTool(slots[i])) return void useSlot(i);
+    }
+  }
   function equip(tool: Tool): void {
+    if (!game.canEquip(tool)) return void game.notice('상점에서 먼저 도구를 사야 해.');
     if (game.modal === 'bag') closePanel();
     if (game.friendChat) toggleChat();
     game.equip(tool);
     focusCanvas();
+    drawSlots();
   }
 
   function drawBagArt(): void {
@@ -151,26 +393,36 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       const value = el(id);
       if (value.textContent !== String(count)) value.textContent = String(count);
     }
+    drawSlots();
   }
 
   // Shop shelves: rebuilt when coins or stock change, so a purchase updates prices and counts in place.
   let shopSignature = '';
   function drawShop(): void {
     const { coins, pocket, bought, potted } = game.state;
-    const signature = JSON.stringify([coins, pocket, bought, potted]);
+    const signature = JSON.stringify([coins, pocket, bought, potted, game.gearMode]);
     el('shopCoins').textContent = String(coins);
     if (signature === shopSignature) return;
     const focused = (document.activeElement as HTMLElement | null)?.dataset.buy;
     shopSignature = signature;
     el('shopItems').replaceChildren(
-      ...SHOP_ITEMS.map((item) => {
+      ...shopItems(game.gearMode).map((item) => {
         const li = document.createElement('li');
-        const art = document.createElement('canvas');
-        art.width = 128;
-        art.height = 84;
-        art.setAttribute('aria-hidden', 'true');
-        if (item.art) painter.itemPreview(art, item.art);
-        else drawShopIcon(art, item.id);
+        let art: HTMLElement;
+        if (item.tool) {
+          art = document.createElement('span');
+          art.className = 'shop-tool-art';
+          art.innerHTML = toolArt(item.tool);
+        } else {
+          const c = document.createElement('canvas');
+          c.width = 128;
+          c.height = 84;
+          c.setAttribute('aria-hidden', 'true');
+          if (item.art) painter.itemPreview(c, item.art);
+          else if (game.gearMode) painter.itemPreview(c, item.id === 'pot' ? 'planter' : item.id);
+          else drawShopIcon(c, item.id);
+          art = c;
+        }
         const name = document.createElement('strong');
         name.textContent = item.qty > 1 ? `${item.name} ×${item.qty}` : item.name;
         const note = document.createElement('span');
@@ -182,7 +434,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
         const buy = document.createElement('button');
         buy.type = 'button';
         buy.dataset.buy = item.id;
-        const soldOut = item.pocket === 'pot' && (bought || potted);
+        const soldOut = item.pocket === 'pot' ? bought || potted : !!item.tool && have > 0;
         buy.disabled = soldOut || coins < item.price;
         buy.textContent = soldOut ? '샀어요' : `${item.price}코인`;
         buy.setAttribute('aria-label', `${item.name} ${item.price}코인에 사기`);
@@ -256,6 +508,8 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   }
 
   function closePanel(): void {
+    finishDrag();
+    moving = -1;
     input.clear();
     if (game.modal === 'mail') mail.close();
     game.modal = null;
@@ -389,6 +643,8 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     if (name === 'settings') {
       for (const k of ['weather', 'time'] as const) selectEl(`set-${k}`).value = game.state[k];
       inputEl('lowMotion').checked = game.state.lowMotion;
+      el('cameraRangeRow').hidden = !game.gearMode;
+      selectEl('cameraRange').value = game.state.cameraRange;
     }
     if (!drawer.open) drawer.showModal();
     buttonEl('closeModal').focus();
@@ -451,7 +707,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     else toggleChat(true);
   };
 
-  input = new Input(game, { act, equip, openPanel, closePanel, toggleChat, openChat });
+  input = new Input(game, { act, equip, useSlot, cycleSlot, openPanel, closePanel, toggleChat, openChat });
   window.visualViewport?.addEventListener('resize', fitChat);
   drawer.addEventListener('cancel', (e) => {
     e.preventDefault();
@@ -523,7 +779,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       game.go(game.places[b.dataset.go!]!);
     });
   for (const b of toolButtons) b.addEventListener('click', () => equip(b.dataset.tool as Tool));
-  buttonEl('bagButton').onclick = () => openPanel('bag');
+  buttonEl('islandBagButton').onclick = buttonEl('bagButton').onclick = () => openPanel('bag');
   buttonEl('forecastButton').onclick = () => openPanel('forecast');
   buttonEl('mapButton').onclick = () => openPanel('map');
   canvasEl('fullMap').onclick = (e) => {
@@ -611,6 +867,10 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       game.saveView();
     };
   }
+  selectEl('cameraRange').onchange = () => {
+    game.state.cameraRange = selectEl('cameraRange').value === 'wide' ? 'wide' : 'near';
+    game.saveView();
+  };
   inputEl('lowMotion').onchange = () => {
     game.state.lowMotion = inputEl('lowMotion').checked;
     game.saveView();
@@ -724,6 +984,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     buttonEl('go').classList.toggle('bite', !!bite);
     buttonEl('go').hidden = !label || game.indoors || game.friendChat;
     el('equipped').textContent = TOOL_LABEL[game.tool];
+    drawSlots();
     for (const b of toolButtons) b.setAttribute('aria-pressed', String(b.dataset.tool === game.tool));
     paintMap(canvasEl('miniMap'), game, false);
     if (game.modal === 'map') paintMap(canvasEl('fullMap'), game, true);

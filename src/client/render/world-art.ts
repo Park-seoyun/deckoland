@@ -1,4 +1,6 @@
 import type Phaser from 'phaser';
+import { A_STAMPS, paintAProp } from './a-furniture';
+import { paintATree } from './a-trees';
 
 // Painted-looking vector stamps: all art is drawn on a supersampled alpha canvas and keyed to a grid foot point.
 const W = 128;
@@ -244,6 +246,53 @@ function mailbox(g: CanvasRenderingContext2D): void {
   g.stroke();
 }
 
+/** A small red mailbox on a slender post, keeping the original ground anchor. */
+function curbMailbox(g: CanvasRenderingContext2D): void {
+  ellipse(g, 66, 104, 10, 2.8, '#55653735');
+  g.fillStyle = '#80644b';
+  g.beginPath();
+  g.roundRect(64, 79, 3.5, 25, 1.6);
+  g.fill();
+
+  // A softly domed lid and a darker face, like the shallow planes on the roof.
+  g.fillStyle = '#ae5347';
+  g.beginPath();
+  g.moveTo(51, 82);
+  g.lineTo(51, 73);
+  g.quadraticCurveTo(51, 65, 59, 64);
+  g.lineTo(75, 64);
+  g.quadraticCurveTo(81, 64, 81, 71);
+  g.lineTo(81, 79);
+  g.quadraticCurveTo(81, 82, 77, 82);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#cb6758';
+  g.beginPath();
+  g.moveTo(52, 72);
+  g.quadraticCurveTo(53, 65, 60, 65);
+  g.lineTo(74, 65);
+  g.quadraticCurveTo(79, 65, 80, 71);
+  g.lineTo(65, 74);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#973f36';
+  g.beginPath();
+  g.moveTo(52, 81);
+  g.lineTo(52, 73);
+  g.quadraticCurveTo(52, 67, 58.5, 67);
+  g.quadraticCurveTo(65, 67, 65, 73);
+  g.lineTo(65, 81);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#edd1aa';
+  g.fillRect(55, 73.5, 7, 1.8);
+  g.fillStyle = '#a0483e';
+  g.beginPath();
+  g.roundRect(76, 63, 2, 13, 1);
+  g.roundRect(75.9, 62, 5, 3, 1);
+  g.fill();
+}
+
 export function buildGridArt(textures: Phaser.Textures.TextureManager): void {
   for (const name of [
     'apple',
@@ -270,5 +319,24 @@ export function buildGridArt(textures: Phaser.Textures.TextureManager): void {
     else if (name === 'sapling') smallTree(g);
     else tree(g, name.split('-')[0]!, !name.endsWith('-bare'));
     t.refresh();
+  }
+  for (const name of A_STAMPS) {
+    const tile = textures.createCanvas(`a-grid-${name}`, W * 2, W * 2)!;
+    const g = tile.getContext();
+    g.scale(2, 2);
+    if (name === 'mailbox') curbMailbox(g);
+    else paintAProp(g, name);
+    tile.refresh();
+  }
+}
+
+export function buildATreeArt(textures: Phaser.Textures.TextureManager): void {
+  if (textures.exists('a-grid-apple')) return;
+  for (const kind of ['apple', 'orange'] as const) {
+    for (const ready of [true, false]) {
+      const tile = textures.createCanvas(`a-grid-${kind}${ready ? '' : '-bare'}`, W * 2, W * 2)!;
+      paintATree(tile.getContext(), W * 2, W * 2, kind, kind === 'apple' ? 971 : 1673, ready);
+      tile.refresh();
+    }
   }
 }

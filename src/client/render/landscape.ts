@@ -7,6 +7,13 @@ import { type Shrub, shrubContact } from '../../shared/scenery';
 import { legacyTerrain, riverEdges, type Terrain } from '../../shared/terrain';
 import { type Point, villageMap } from '../../shared/village';
 import { BRIDGE_LANDING } from '../../shared/walkable';
+import { paintABridgeDeck, paintABridgeRail } from './a-bridge';
+import { paintGridIsland } from './a-grid-art';
+import { paintAHouse, paintAHouseShadow } from './a-house';
+import { paintAPalm } from './a-palm';
+import { paintAShrub } from './a-surfaces';
+import { paintATree } from './a-trees';
+import { AWaterMotion } from './a-water-motion';
 import { CAMERA_SEA_MARGIN } from './camera';
 import { grain as random, Surf, seaFloor, shoreDetails } from './coast';
 
@@ -469,7 +476,9 @@ function islandFloor(g: CanvasRenderingContext2D, box: Rect, turf: HTMLCanvasEle
 export class Landscape {
   private readonly floor: HTMLCanvasElement;
   private readonly surf: Surf;
+  private readonly current: AWaterMotion | null;
   private readonly houses: Phaser.GameObjects.Image[] = [];
+  private readonly houseShadows: Phaser.GameObjects.Image[] = [];
   private readonly shrubs: { prop: Shrub; image: Phaser.GameObjects.Image; wobble: number; charge: number }[] = [];
 
   private readonly images: Phaser.GameObjects.Image[] = [];
@@ -483,8 +492,24 @@ export class Landscape {
     const { x, y, w, h } = villageMap.bounds;
     const margin = CAMERA_SEA_MARGIN;
     const coast = { x: x - margin, y: y - margin, w: w + 2 * margin, h: h + 2 * margin };
-    this.add('island-floor', coast, GROUND, (g) => islandFloor(g, coast, this.floor, terrain), 1);
-    this.surf = new Surf(scene, terrain.shore, GROUND + 0.75);
+    this.add(
+      'island-floor',
+      coast,
+      GROUND,
+      (g) => {
+        if (terrain.grid) paintGridIsland(g, coast, terrain.grid);
+        else islandFloor(g, coast, this.floor, terrain);
+      },
+      1,
+    );
+    const grid = terrain.grid;
+    this.surf = new Surf(
+      scene,
+      terrain.shore,
+      GROUND + 0.75,
+      grid ? (x, y) => grid.land.contains(x, y) || grid.river.contains(x, y) : undefined,
+    );
+    this.current = grid ? new AWaterMotion(scene, grid, GROUND + 1.25) : null;
     const variation = this.scene.textures.createCanvas('turf-tone', 128, 128)!;
     const turf = variation.getContext();
     const shade = turf.createRadialGradient(64, 64, 10, 64, 64, 64);
@@ -519,11 +544,28 @@ export class Landscape {
     const riverLeft = Math.floor(Math.min(...terrain.river.map(({ x }) => x))) - 17;
     const riverRight = Math.ceil(Math.max(...terrain.river.map(({ x }) => x))) + 17;
     const riverBox = { x: riverLeft, y, w: riverRight - riverLeft, h };
-    this.add('stream', riverBox, GROUND + 1, (g) => water(g, riverBox, terrain), 1);
+    if (!terrain.grid) this.add('stream', riverBox, GROUND + 1, (g) => water(g, riverBox, terrain), 1);
     const deck = BRIDGE_LANDING;
-    this.add('bridge-deck', { ...deck, h: deck.h + 12 }, GROUND + 2, walkway);
-    this.add('bridge-north', { x: deck.x, y: deck.y - 15, w: deck.w, h: 29 }, deck.y, railing);
-    this.add('bridge-south', { x: deck.x, y: deck.y + deck.h - 1, w: deck.w, h: 29 }, deck.y + deck.h + 10, railing);
+    if (grid) {
+      const inset = 12;
+      const [left, right] = riverEdges(terrain.river, deck.y + deck.h / 2);
+      const x = deck.x - inset;
+      const width = deck.w + inset * 2;
+      const span = { left: left - x, right: right - x, width, depth: deck.h, inset };
+      this.add('a-bridge-deck', { x, y: deck.y - inset, w: width, h: deck.h + inset * 3 }, GROUND + 2, (g) =>
+        paintABridgeDeck(g, span),
+      );
+      this.add('a-bridge-north', { x, y: deck.y - 20, w: width, h: 32 }, deck.y, (g) =>
+        paintABridgeRail(g, span, false),
+      );
+      this.add('a-bridge-south', { x, y: deck.y + deck.h - 15, w: width, h: 32 }, deck.y + deck.h + 8, (g) =>
+        paintABridgeRail(g, span, true),
+      );
+    } else {
+      this.add('bridge-deck', { ...deck, h: deck.h + 12 }, GROUND + 2, walkway);
+      this.add('bridge-north', { x: deck.x, y: deck.y - 15, w: deck.w, h: 29 }, deck.y, railing);
+      this.add('bridge-south', { x: deck.x, y: deck.y + deck.h - 1, w: deck.w, h: 29 }, deck.y + deck.h + 10, railing);
+    }
 
     this.add('harbor', HARBOR_ART, HARBOR.y - 10, (g) => {
       // A wooden pier from the beach out over the sea, and a little boat tied at its end.
@@ -601,7 +643,23 @@ export class Landscape {
       g.fill();
     });
 
-    for (const [i, { x: tx, y: ty, r }] of terrain.roots.entries()) {
+    for (const [i, { x: tx, y: ty, r, kind }] of terrain.roots.entries()) {
+      if (grid) {
+        const portrait = kind === 'palm' ? 'palm' : ty < -85 && i % 3 !== 0 ? 'pine' : 'meadow';
+        const w = portrait === 'palm' ? Math.max(118, r * 4.22) : r * 4.45;
+        const h = portrait === 'palm' ? Math.max(160, r * 5.6) : r * (portrait === 'pine' ? 5.95 : 5.37);
+        const foot = portrait === 'palm' ? 0.85 : 0.84;
+        this.add(
+          `a-${portrait}-${i}`,
+          { x: tx - w / 2, y: ty - h * foot, w: Math.round(w), h: Math.round(h) },
+          ty + r * 0.19,
+          (g, sw, sh) =>
+            portrait === 'palm'
+              ? paintAPalm(g, sw, sh, 31 + i * 91)
+              : paintATree(g, sw, sh, portrait, 29 + i * 37, false, foot),
+        );
+        continue;
+      }
       const w = r * 3.6;
       const h = r * 4.3;
       this.add(
@@ -619,7 +677,7 @@ export class Landscape {
         shrub.name,
         { x: shrub.x - w / 2, y: shrub.y - h * anchor, w, h },
         shrub.y + shrub.ry * 0.62,
-        (g, sw, sh) => foliage(g, sw, sh, false, 73 + i * 2),
+        (g, sw, sh) => (grid ? paintAShrub(g, sw, sh, 73 + i * 2) : foliage(g, sw, sh, false, 73 + i * 2)),
       )
         .setOrigin(0.5, anchor)
         .setPosition(shrub.x, shrub.y);
@@ -631,10 +689,19 @@ export class Landscape {
     this.add('village-shop', shop, footprint.y + footprint.h + 1, (g, w, h) =>
       building(g, w, h, (villageMap.places.shop!.x - shop.x) / w, 'blue', true),
     );
-    const homeBox = houseBox(villageMap.homes[0]!.door);
+    const exteriorBox = (position: Point): Rect => {
+      const box = houseBox(position);
+      if (!grid) return box;
+      const h = Math.round(box.h * 1.09);
+      return { ...box, y: box.y + box.h - h, h };
+    };
+    const homeBox = exteriorBox(villageMap.homes[0]!.door);
     for (const roof of Object.keys(ROOFS) as Roof[]) {
-      this.texture(roofKey(roof), homeBox, (g, w, h) => building(g, w, h, 0.68, roof, false));
+      this.texture(roofKey(roof), homeBox, (g, w, h) =>
+        grid ? paintAHouse(g, w, h, ROOFS[roof]) : building(g, w, h, 0.68, roof, false),
+      );
     }
+    if (grid) this.texture('a-house-shadow', homeBox, paintAHouseShadow);
     for (const { slot, door } of villageMap.homes) {
       const box = houseBox(door);
       const image = scene.add
@@ -643,6 +710,16 @@ export class Landscape {
         .setDepth(door.y - 9)
         .setDisplaySize(box.w, box.h)
         .setVisible(false);
+      if (grid) {
+        const shadow = scene.add
+          .image(box.x, box.y, 'a-house-shadow')
+          .setOrigin(0)
+          .setDepth(-9987)
+          .setDisplaySize(box.w, box.h)
+          .setVisible(false);
+        this.houseShadows[slot] = shadow;
+        this.images.push(shadow);
+      }
       this.houses[slot] = image;
       this.images.push(image);
     }
@@ -650,12 +727,14 @@ export class Landscape {
 
   destroy(): void {
     this.surf.destroy();
+    this.current?.destroy();
     for (const image of this.images) image.destroy();
     for (const key of this.textureKeys) this.scene.textures.remove(key);
   }
 
   tide(time: number, view: Rect, quiet: boolean): void {
     this.surf.paint(time, view, quiet);
+    this.current?.paint(time, view, quiet);
   }
 
   rustle(actors: Point[], dt: number, quiet: boolean): void {
@@ -679,6 +758,7 @@ export class Landscape {
     const key = roofKey(roof);
     if (image && image.texture.key !== key) image.setTexture(key);
     image?.setVisible(visible).setAlpha(alpha);
+    this.houseShadows[slot]?.setVisible(visible).setAlpha(alpha);
   }
 
   private texture(

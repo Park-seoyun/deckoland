@@ -111,9 +111,11 @@ export class Surf {
     scene: Phaser.Scene,
     private readonly shore: readonly Point[],
     depth: number,
+    private readonly gridContains?: (x: number, y: number) => boolean,
   ) {
     this.ink = scene.add.graphics().setDepth(depth);
     for (const [i, edge] of banks(shore).entries()) {
+      if (gridContains && edge.length < 29) continue;
       const count = Math.max(1, Math.round(edge.length / 112));
       const step = edge.length / count;
       for (let k = 0; k < count; k++) {
@@ -147,9 +149,17 @@ export class Surf {
       // A crest advances over the shallows, brightens, then dissolves below the wet sand line.
       const p = quiet ? 0.47 + phase * 0.34 : (phase + t / (24 * period)) % 1;
       const alpha = Math.sin(p * Math.PI) ** 1.5;
-      const distance = 13 + 54 * (1 - p);
-      this.crest(edge, along, length, distance + 12, 1.5, 0.24 * alpha);
-      this.crest(edge, along, length * (0.79 + p * 0.29), distance, 2.5, 0.81 * alpha);
+      if (this.gridContains) {
+        // Swash eases toward the beach, widens, then dissolves behind the foam.
+        const distance = 4 + 42 * (1 - p) ** 1.42;
+        const span = length * (0.79 + 0.29 * p);
+        this.crest(edge, along, span, distance + 3, 7.5 - 4.5 * p, 0.16 * alpha);
+        this.crest(edge, along, span, distance, 1.3 + 0.65 * p, 0.54 * alpha);
+      } else {
+        const distance = 13 + 54 * (1 - p);
+        this.crest(edge, along, length, distance + 12, 1.5, 0.24 * alpha);
+        this.crest(edge, along, length * (0.79 + p * 0.29), distance, 2.5, 0.81 * alpha);
+      }
     }
   }
 
@@ -158,7 +168,7 @@ export class Surf {
       const u = i / 8;
       return bankPoint(edge, along + (u - 0.5) * length, offset + (u - 0.5) ** 2 * 18 + Math.sin(u * 9) * 1.6);
     });
-    if (points.some(({ x, y }) => onIsland(x, y, this.shore))) return;
+    if (points.some(({ x, y }) => this.gridContains?.(x, y) ?? onIsland(x, y, this.shore))) return;
     const first = points[0]!;
     this.ink.lineStyle(width, 0xe5f2de, alpha).beginPath().moveTo(first.x, first.y);
     for (const { x, y } of points.slice(1)) this.ink.lineTo(x, y);

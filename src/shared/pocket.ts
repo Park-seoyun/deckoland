@@ -12,9 +12,35 @@ export const pocketSchema = z.object({
   fences: count.default(12),
   lanterns: count.default(4),
   mailboxes: count.default(1),
+  hoes: count.default(0),
+  rods: count.default(0),
+  pathKits: count.default(0),
 });
 export type Pocket = z.infer<typeof pocketSchema>;
-export const starterPocket = (): Pocket => pocketSchema.parse({ seeds: 12, saplings: 6, benches: 3, mats: 3 });
+export function starterPocket(purchaseOnly = false): Pocket {
+  return purchaseOnly
+    ? pocketSchema.parse({
+        seeds: 12,
+        saplings: 0,
+        benches: 0,
+        mats: 0,
+        flowers: 0,
+        fences: 0,
+        lanterns: 0,
+        mailboxes: 0,
+      })
+    : pocketSchema.parse({ seeds: 12, saplings: 6, benches: 3, mats: 3 });
+}
+/** Existing residents already had these controls before tools became shop goods. */
+export function keepExistingTools(pocket: Pocket): Pocket {
+  return {
+    ...pocket,
+    hoes: Math.max(1, pocket.hoes),
+    rods: Math.max(1, pocket.rods),
+    pathKits: Math.max(1, pocket.pathKits),
+  };
+}
+
 const ITEM_KEY: Record<Furniture, keyof Pocket> = {
   bench: 'benches',
   mat: 'mats',
