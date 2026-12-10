@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 // Browser smoke tests for the real game loop: input, rendering, solo rules and a shared space.
 // `bun test` covers rules and the Durable Object; this covers what only a browser can show.
-const PORT = 8799;
+const PORT = Number(process.env.DECKO_E2E_PORT ?? 8799);
 
 export default defineConfig({
   testDir: './tests/e2e',

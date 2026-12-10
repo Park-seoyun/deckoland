@@ -7,7 +7,7 @@ import type { Fishing } from './fishing';
 import type { GroundState } from './gardening';
 import type { Pocket } from './pocket';
 
-const position = { x: z.number(), y: z.number() };
+export const moveFields = z.object({ x: z.number(), y: z.number(), sleeping: z.boolean().optional() });
 
 export const joinSchema = z.object({
   type: z.literal('join'),
@@ -37,7 +37,7 @@ export const actionSchema = z.object({
 
 export const clientMessageSchema = z.discriminatedUnion('type', [
   joinSchema,
-  z.object({ type: z.literal('move'), ...position }),
+  moveFields.extend({ type: z.literal('move') }),
   z.object({ type: z.literal('chat'), text: z.string() }),
   z.object({ type: z.literal('sync') }),
   actionSchema,
@@ -64,6 +64,7 @@ export interface SelfState {
   fishing: Fishing | null;
   busyUntil: number;
   focusStarted: number;
+  autoWorking?: boolean;
   kind: string;
   color: string;
   accessory: string;
@@ -96,6 +97,8 @@ export interface Presence {
   kind: string;
   color: string;
   busy: boolean;
+  sleeping?: boolean;
+  autoWorking?: boolean;
   accessory: string;
   roof: string;
   decor: string;
