@@ -1,7 +1,7 @@
 // A continuous tile floor, with independent water, bridges and buildings. The map's coordinates
 // are the shared collision/save coordinates, not pixels in a background collage.
 import type Phaser from 'phaser';
-import { HARBOR, houseBox } from '../../shared/island';
+import { HARBOR, HARBOR_ART, houseBox } from '../../shared/island';
 import type { Rect } from '../../shared/map';
 import { type Shrub, shrubContact } from '../../shared/scenery';
 import { legacyTerrain, riverEdges, type Terrain } from '../../shared/terrain';
@@ -305,12 +305,28 @@ function building(g: CanvasRenderingContext2D, w: number, h: number, doorMix: nu
     g.fillRect(door - 12, 100, 24, 14);
     g.fillStyle = '#6a7770';
     g.fillRect(door - 10, 102, 20, 10);
-    g.fillStyle = '#e9e3cf';
-    g.fillRect(door - 19, 85, 38, 10);
-    g.fillStyle = '#485549';
-    g.font = '650 7px system-ui';
+    // 2026-12-10: a striped awning and a readable signboard so the shop reads as a shop from afar.
+    const awning = { x: door - 40, y: 80, w: 80, h: 13 };
+    for (let i = 0; i < 8; i++) {
+      g.fillStyle = i % 2 ? '#fff6e2' : '#43ad7f';
+      g.fillRect(awning.x + i * 10, awning.y, 10, awning.h);
+      g.beginPath();
+      g.arc(awning.x + i * 10 + 5, awning.y + awning.h, 5, 0, Math.PI);
+      g.fill();
+    }
+    g.fillStyle = '#00000018';
+    g.fillRect(awning.x, awning.y + awning.h + 4, awning.w, 3);
+    g.fillStyle = '#fff6e2';
+    g.beginPath();
+    g.roundRect(door - 24, 60, 48, 17, 6);
+    g.fill();
+    g.strokeStyle = '#8a5f3c';
+    g.lineWidth = 2;
+    g.stroke();
+    g.fillStyle = '#5b4330';
+    g.font = '800 11px system-ui';
     g.textAlign = 'center';
-    g.fillText('상점', door, 92);
+    g.fillText('상점', door, 73);
   }
   ell(g, door + 7, 118, 1.5, 1.5, '#dfc18b');
   poly(g, '#c6bcaa', [
@@ -509,49 +525,79 @@ export class Landscape {
     this.add('bridge-north', { x: deck.x, y: deck.y - 15, w: deck.w, h: 29 }, deck.y, railing);
     this.add('bridge-south', { x: deck.x, y: deck.y + deck.h - 1, w: deck.w, h: 29 }, deck.y + deck.h + 10, railing);
 
-    this.add('harbor', { x: HARBOR.x - 210, y: HARBOR.y - 66, w: 230, h: 110 }, HARBOR.y - 10, (g) => {
-      // A small boat and a wooden landing that meets the western shore.
-      g.fillStyle = '#405d5c55';
+    this.add('harbor', HARBOR_ART, HARBOR.y - 10, (g) => {
+      // A wooden pier from the beach out over the sea, and a little boat tied at its end.
+      const plank = '#d8a96b';
+      const edge = '#8a5f3c';
+      // water shadow under the deck and the boat
+      g.fillStyle = '#2f6f8a33';
+      g.fillRect(16, 84, 182, 10);
       g.beginPath();
-      g.ellipse(44, 79, 43, 12, 0, 0, Math.PI * 2);
+      g.ellipse(50, 118, 48, 11, 0, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = '#75533c';
+      // posts standing in the water
+      g.fillStyle = edge;
+      for (const x of [24, 78, 132, 186]) g.fillRect(x, 62, 7, 34);
+      // deck
+      g.fillStyle = edge;
       g.beginPath();
-      g.moveTo(5, 61);
-      g.quadraticCurveTo(44, 52, 84, 61);
-      g.lineTo(72, 81);
-      g.quadraticCurveTo(44, 90, 16, 81);
-      g.closePath();
+      g.roundRect(14, 50, 190, 36, 5);
       g.fill();
-      g.fillStyle = '#cda777';
-      g.fillRect(19, 63, 52, 5);
-      g.fillStyle = '#5d5140';
-      g.fillRect(78, 54, 152, 39);
-      g.fillStyle = '#ae8a5e';
-      for (let x = 82; x < 230; x += 16) g.fillRect(x, 49, 14, 37);
-      g.fillStyle = '#5d5140';
-      for (const x of [92, 155, 214]) {
-        g.fillRect(x, 40, 7, 61);
-        g.fillStyle = '#d0ad78';
-        g.fillRect(x, 40, 7, 5);
-        g.fillStyle = '#5d5140';
+      g.fillStyle = plank;
+      for (let x = 18; x < 200; x += 15) {
+        g.beginPath();
+        g.roundRect(x, 52, 13, 30, 2);
+        g.fill();
       }
-      g.fillRect(193, 9, 7, 44);
-      g.fillStyle = '#efe3bf';
-      g.fillRect(177, 10, 40, 26);
-      g.fillStyle = '#56766e';
+      g.fillStyle = '#efc98f';
+      for (let x = 18; x < 200; x += 15) g.fillRect(x + 2, 54, 9, 3);
+      // bollards with rope
+      for (const x of [24, 186]) {
+        g.fillStyle = '#6f4b30';
+        g.beginPath();
+        g.roundRect(x - 1, 36, 10, 20, 3);
+        g.fill();
+        g.fillStyle = '#f0e2bf';
+        g.fillRect(x - 2, 44, 12, 3);
+      }
+      // boat: white hull, red stripe, wooden seat
+      g.fillStyle = '#ffffff';
       g.beginPath();
-      g.moveTo(185, 26);
-      g.lineTo(209, 26);
-      g.lineTo(201, 31);
-      g.lineTo(190, 31);
+      g.moveTo(8, 100);
+      g.quadraticCurveTo(50, 90, 96, 100);
+      g.lineTo(84, 122);
+      g.quadraticCurveTo(50, 132, 20, 122);
       g.closePath();
       g.fill();
-      g.fillRect(196, 15, 2, 11);
+      g.fillStyle = '#e0584a';
+      g.fillRect(14, 106, 78, 5);
+      g.fillStyle = '#b98455';
+      g.fillRect(34, 98, 32, 5);
+      g.strokeStyle = '#f0e2bf';
+      g.lineWidth = 2;
       g.beginPath();
-      g.moveTo(198, 15);
-      g.lineTo(207, 23);
-      g.lineTo(198, 23);
+      g.moveTo(26, 46);
+      g.quadraticCurveTo(22, 80, 30, 100);
+      g.stroke();
+      // signpost on the beach end, its flag pointing out to sea
+      g.fillStyle = '#6f4b30';
+      g.fillRect(200, 6, 6, 52);
+      g.fillStyle = '#fff4d6';
+      g.beginPath();
+      g.moveTo(206, 10);
+      g.lineTo(172, 10);
+      g.lineTo(164, 20);
+      g.lineTo(172, 30);
+      g.lineTo(206, 30);
+      g.closePath();
+      g.fill();
+      g.fillStyle = '#3f8fb0';
+      g.beginPath();
+      g.moveTo(178, 16);
+      g.lineTo(196, 16);
+      g.lineTo(192, 24);
+      g.lineTo(181, 24);
+      g.closePath();
       g.fill();
     });
 

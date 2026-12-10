@@ -2,6 +2,7 @@
 import { avatarColor } from '../../shared/avatar';
 import { FOCUS_MS, MAX_PLAYERS } from '../../shared/content';
 import type { Tool } from '../../shared/gardening';
+import { SHOP_ITEMS } from '../../shared/shop';
 import type { Game, ModalName, Profile } from '../app';
 import { leaveWorld, type NetHooks } from '../net';
 import { canUsePasskeys } from '../passkeys';
@@ -13,11 +14,64 @@ import { Input } from './input';
 import { mapClick, paintMap } from './island-map';
 import { villageMail } from './mail';
 
+/** Seeds and the doorstep pot have no bag stamp; a small drawn icon stands in. */
+function drawShopIcon(canvas: HTMLCanvasElement, id: string): void {
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  if (id === 'pot') {
+    g.fillStyle = '#c8734a';
+    g.beginPath();
+    g.moveTo(42, 44);
+    g.lineTo(86, 44);
+    g.lineTo(80, 78);
+    g.lineTo(48, 78);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#a95c3a';
+    g.fillRect(38, 40, 52, 8);
+    g.fillStyle = '#5fae5a';
+    for (const [x, y, r] of [
+      [56, 30, 11],
+      [72, 28, 12],
+      [64, 18, 10],
+    ] as const) {
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = '#f2c94c';
+    g.beginPath();
+    g.arc(64, 22, 5, 0, Math.PI * 2);
+    g.fill();
+    return;
+  }
+  // seed packet
+  g.fillStyle = '#f4e2b3';
+  g.fillRect(40, 10, 48, 66);
+  g.fillStyle = '#7fbf6a';
+  g.fillRect(40, 10, 48, 22);
+  g.fillStyle = '#e46f55';
+  g.beginPath();
+  g.arc(64, 50, 10, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#8a6a44';
+  for (const [x, y] of [
+    [52, 66],
+    [64, 68],
+    [76, 65],
+  ] as const) {
+    g.beginPath();
+    g.ellipse(x, y, 3, 2, 0.4, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
 /** Action-button copy per spot. */
 const ACTION_LABELS: Record<string, string> = {
   harbor: '다른 마을 가기',
   home: '집중 시작',
-  shop: '화분 사기 · 15코인',
+  shop: '상점 들어가기',
   plaza: '채팅 열기',
   pot: '화분 놓기',
 };
@@ -97,6 +151,47 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       const value = el(id);
       if (value.textContent !== String(count)) value.textContent = String(count);
     }
+  }
+
+  // Shop shelves: rebuilt when coins or stock change, so a purchase updates prices and counts in place.
+  let shopSignature = '';
+  function drawShop(): void {
+    const { coins, pocket, bought, potted } = game.state;
+    const signature = JSON.stringify([coins, pocket, bought, potted]);
+    el('shopCoins').textContent = String(coins);
+    if (signature === shopSignature) return;
+    const focused = (document.activeElement as HTMLElement | null)?.dataset.buy;
+    shopSignature = signature;
+    el('shopItems').replaceChildren(
+      ...SHOP_ITEMS.map((item) => {
+        const li = document.createElement('li');
+        const art = document.createElement('canvas');
+        art.width = 128;
+        art.height = 84;
+        art.setAttribute('aria-hidden', 'true');
+        if (item.art) painter.itemPreview(art, item.art);
+        else drawShopIcon(art, item.id);
+        const name = document.createElement('strong');
+        name.textContent = item.qty > 1 ? `${item.name} ×${item.qty}` : item.name;
+        const note = document.createElement('span');
+        const have = item.pocket === 'pot' ? (bought || potted ? 1 : 0) : pocket[item.pocket];
+        note.textContent = item.note;
+        const owned = document.createElement('b');
+        owned.textContent = `×${have}`;
+        owned.title = `가진 것 ${have}`;
+        const buy = document.createElement('button');
+        buy.type = 'button';
+        buy.dataset.buy = item.id;
+        const soldOut = item.pocket === 'pot' && (bought || potted);
+        buy.disabled = soldOut || coins < item.price;
+        buy.textContent = soldOut ? '샀어요' : `${item.price}코인`;
+        buy.setAttribute('aria-label', `${item.name} ${item.price}코인에 사기`);
+        buy.onclick = () => game.buy(item.id);
+        li.append(owned, art, name, note, buy);
+        return li;
+      }),
+    );
+    if (focused) document.querySelector<HTMLElement>(`[data-buy="${focused}"]`)?.focus({ preventScroll: true });
   }
 
   let rosterSignature = '';
@@ -211,6 +306,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       residents: '마을 주민',
       forecast: '마을 일주일 날씨',
       harbor: '다른 마을로 가기',
+      shop: '상점',
       mail: el('letterTitle').textContent || '우체통',
     };
     drawer.setAttribute('aria-label', name in title ? title[name as keyof typeof title] : '마을 메뉴');
@@ -221,6 +317,10 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       drawBag();
     }
     if (name === 'map') paintMap(canvasEl('fullMap'), game, true);
+    if (name === 'shop') {
+      shopSignature = '';
+      drawShop();
+    }
     if (name === 'harbor') {
       inputEl('harborCode').value = '';
       inputEl('harborCode').removeAttribute('aria-invalid');
@@ -387,6 +487,10 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     drawLog();
     start.visit(room);
   }
+  game.shopAction = () => {
+    if (game.indoors || game.modal || game.arriving || game.friendChat) return;
+    openPanel('shop');
+  };
   game.harborAction = () => {
     if (game.indoors || game.modal || game.arriving || game.friendChat) return;
     if (__BUILD_TARGET__ === 'solo') game.notice('이 파일에서는 다른 마을에 갈 수 없어.');
@@ -589,6 +693,8 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     const district = game.p.y < 0 ? '북쪽 숲' : game.p.y > 970 ? '남쪽 해안' : game.p.x < 0 ? '과수원' : '강변';
     el('where').textContent = game.places[near ?? '']?.label ?? district;
     el('weatherLabel').textContent = WEATHER_LABEL[sky.weather] ?? '맑음';
+    const wx = sky.weather === 'clear' && (sky.time === 'night' || sky.time === 'dawn') ? 'moon' : sky.weather;
+    if (el('weatherIcon').dataset.wx !== wx) el('weatherIcon').dataset.wx = wx;
     el('clock').textContent = clockFormat.format(new Date());
 
     const land = !game.indoors ? game.landHint() : null;
@@ -622,6 +728,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     paintMap(canvasEl('miniMap'), game, false);
     if (game.modal === 'map') paintMap(canvasEl('fullMap'), game, true);
     if (game.modal === 'bag') drawBag();
+    if (game.modal === 'shop') drawShop();
 
     buttonEl('wave').hidden =
       !game.owner ||

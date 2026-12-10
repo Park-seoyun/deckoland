@@ -51,8 +51,13 @@ export function extendWest(shore: readonly Point[]): Point[] {
 }
 
 export const SHORE = extendWest(BASE_SHORE);
-export const HARBOR = { x: -1380, y: 870 } as const;
-export const HARBOR_BOAT = { x: HARBOR.x - 210, y: HARBOR.y - 15, w: 84, h: 43 } as const;
+// The landing sits on the western beach: the stand spot is on the sand and the pier runs out over the sea.
+// 2026-12-10: it used to stand 350px inland on the grass, with the boat on dry land.
+export const HARBOR = { x: -1712, y: 872 } as const;
+/** World box the pier and boat are painted in (landscape.ts). */
+export const HARBOR_ART = { x: HARBOR.x - 200, y: HARBOR.y - 72, w: 214, h: 136 } as const;
+/** Tap target: the moored boat at the pier's far end. */
+export const HARBOR_BOAT = { x: HARBOR_ART.x + 4, y: HARBOR_ART.y + 80, w: 92, h: 50 } as const;
 
 export const POND = { x: -387, y: -265, rx: 130, ry: 61 } as const;
 

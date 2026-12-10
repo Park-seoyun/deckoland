@@ -145,9 +145,10 @@ export class Atmosphere {
       this.wash('rgba(255,224,164,.12)');
     } else if (time === 'evening') {
       const g = ctx.createLinearGradient(0, 0, this.w * 0.3, this.h);
-      g.addColorStop(0, 'rgba(239,136,72,.27)');
-      g.addColorStop(0.58, 'rgba(221,122,74,.10)');
-      g.addColorStop(1, 'rgba(91,57,92,.20)');
+      // 2026-12-10: a clear golden sunset instead of a muddy orange-grey wash.
+      g.addColorStop(0, 'rgba(255,176,92,.2)');
+      g.addColorStop(0.58, 'rgba(255,150,112,.07)');
+      g.addColorStop(1, 'rgba(126,92,160,.12)');
       this.wash(g);
     } else if (time === 'night') {
       const g = ctx.createLinearGradient(0, 0, 0, this.h);
@@ -156,7 +157,7 @@ export class Atmosphere {
       g.addColorStop(1, 'rgba(28,35,79,.43)');
       this.wash(g);
     }
-    if (weather === 'rain') this.wash('rgba(53,88,103,.12)');
+    if (weather === 'rain') this.wash('rgba(70,110,140,.09)');
     if (weather === 'snow') this.wash('rgba(214,234,246,.19)');
   }
 

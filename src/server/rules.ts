@@ -21,6 +21,7 @@ import { type Layout, loadLayout } from '../shared/layout';
 import type { MapRecipe } from '../shared/map-recipe';
 import { canSpend, type Pocket, settlePocket, starterPocket } from '../shared/pocket';
 import type { ActionResult, HomeView, Presence, SelfState, WorldState } from '../shared/protocol';
+import { buyItem, withObject } from '../shared/shop';
 import { ACTION_PLACES, HOME_SPOTS, PLOT_COUNT, POT_SPOTS, type Point } from '../shared/village';
 import { legacyWalkable, type Walkable } from '../shared/walkable';
 import type { SavedPasskey } from './passkeys';
@@ -446,6 +447,21 @@ export function applyAction(
         profile.coins -= POT_PRICE;
         profile.bought = true;
         mark('화분을 샀어. 집 앞에 놓을 수 있어.');
+        break;
+      }
+      case 'buy': {
+        if (!inRange(user, ACTION_PLACES.shop, 95)) {
+          message = '상점에서 살 수 있어.';
+          break;
+        }
+        const sale = buyItem(profile, m.op);
+        if (!sale.ok) {
+          message = sale.message;
+          break;
+        }
+        mark(
+          `${withObject(sale.item.name)} 샀어.${sale.item.pocket === 'pot' ? ' 집 앞에 놓을 수 있어.' : ' 가방에 넣었어.'}`,
+        );
         break;
       }
       case 'place-pot': {

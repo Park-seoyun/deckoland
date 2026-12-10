@@ -28,6 +28,7 @@
 
       <div class="hud">
         <button id="forecastButton" type="button" class="world-readout" aria-label="마을 일주일 날씨 예보 열기" aria-haspopup="dialog">
+          <span id="weatherIcon" class="wx" data-wx="clear" aria-hidden="true"></span>
           <b id="where">강변</b>
           <span><time id="clock">--:--</time><span class="readout-dot" aria-hidden="true">·</span><span id="weatherLabel">맑음</span></span>
         </button>
@@ -205,6 +206,14 @@
             <h2>마을 일주일 날씨</h2>
             <p id="forecastNote"></p>
             <ul id="forecastDays" class="forecast-days" aria-label="오늘부터 7일간의 마을 날씨"></ul>
+          </div>
+
+          <div data-panel="shop" class="shop-panel" hidden>
+            <div class="shop-sign" aria-hidden="true"><span>덱코 상점</span></div>
+            <h2>상점</h2>
+            <p class="shop-wallet">가진 코인 <b id="shopCoins">0</b></p>
+            <ul id="shopItems" class="shop-items" aria-label="파는 물건"></ul>
+            <p class="shop-hint">산 물건은 가방(Q)에 들어가요. 코인은 집에서 집중하면 모여요.</p>
           </div>
 
           <div data-panel="bag" hidden>

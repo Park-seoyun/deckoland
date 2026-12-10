@@ -30,6 +30,7 @@ import { houseMailbox, MAIL_REACH } from '../shared/mail';
 import { type MapRecipe, mapRecipeSchema, newMapRecipe } from '../shared/map-recipe';
 import { canSpend, type Pocket, pocketSchema, settlePocket, starterPocket } from '../shared/pocket';
 import type { ChatEntry, Presence, SelfState, WorldState } from '../shared/protocol';
+import { buyItem, withObject } from '../shared/shop';
 import { type Point, villageMap } from '../shared/village';
 import { houseBlocked } from '../shared/walkable';
 import { Sound } from './audio';
@@ -48,6 +49,7 @@ export type ModalName =
   | 'profile'
   | 'forecast'
   | 'harbor'
+  | 'shop'
   | 'mail';
 export type ActionKey =
   | 'rename'
@@ -56,6 +58,7 @@ export type ActionKey =
   | 'auto-work-start'
   | 'auto-work-stop'
   | 'buy-pot'
+  | 'buy'
   | 'place-pot'
   | 'tend'
   | 'style'
@@ -216,6 +219,8 @@ export class Game {
   worldReady = false;
   places: Record<string, Place> = {};
   harborAction: (() => void) | null = null;
+  /** Opens the shop counter (hud.ts); acting at the shop door goes in instead of buying one thing. */
+  shopAction: (() => void) | null = null;
   mailAction: ((slot: number | null, dropbox?: number) => void) | null = null;
   unreadLetters = 0;
   readonly sound = new Sound();
@@ -774,6 +779,7 @@ export class Game {
       }
     }
     if (key === undefined) key = this.near();
+    if (key === 'shop' && !this.state.start && this.shopAction) return void this.shopAction();
     if (this.owner) {
       if (this.state.start) return void this.locationAction('focus-stop');
       if (key === 'home') return void this.locationAction('focus-start');
@@ -813,6 +819,21 @@ export class Game {
       this.notice('집 앞에 화분을 놓았어!');
     } else if (key === 'plaza') this.toggleChat();
     else this.notice('근처에 할 수 있는 일이 없어.');
+  }
+
+  /** Buys one shelf of the shop; online the server decides, solo applies the same rule here. */
+  buy(id: string): void {
+    if (this.owner) {
+      this.locationAction('buy', { op: id });
+      return;
+    }
+    const sale = buyItem(this.state, id);
+    if (!sale.ok) return void this.notice(sale.message);
+    this.sound.beep(660, 0.08);
+    this.save();
+    this.notice(
+      `${withObject(sale.item.name)} 샀어.${sale.item.pocket === 'pot' ? ' 내 집 앞에서 내려놓자!' : ' 가방에 넣었어.'}`,
+    );
   }
 
   toggleChat(): void {

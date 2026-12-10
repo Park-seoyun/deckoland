@@ -2,6 +2,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium, expect, type Page, test } from '@playwright/test';
 import { IDLE_SLEEP_MS, IDLE_WALK_HOME_MS } from '../../src/shared/content';
+import { HARBOR, HARBOR_BOAT } from '../../src/shared/island';
 import { houseMailbox } from '../../src/shared/mail';
 
 const MEADOW = { w: 192, h: 192 };
@@ -609,7 +610,7 @@ test('one owned village leaves invited villages available', async ({ browser, ba
     await enterShared(guest, '새싹', 'green');
     expect(await guest.evaluate(() => window.deckoTest.go(window.deckoTest.places.harbor!))).toBe(true);
     await expect(guest.locator('#actionLabel')).toHaveText('다른 마을 가기', { timeout: 35_000 });
-    await tapWorld(guest, -1548, 870);
+    await tapWorld(guest, HARBOR_BOAT.x + HARBOR_BOAT.w / 2, HARBOR_BOAT.y + HARBOR_BOAT.h / 2);
     await expect(guest.getByRole('dialog', { name: '다른 마을로 가기' })).toBeVisible();
     await guest.fill('#harborCode', '잘못된 링크');
     await guest.locator('#harborInvite button').click();
@@ -618,10 +619,10 @@ test('one owned village leaves invited villages available', async ({ browser, ba
     await guest.locator('#harborVisits').getByRole('button', { name: '내 마을' }).click();
     await expect(guest.locator('#arrival')).toBeHidden();
     expect(await guest.evaluate(() => window.deckoTest.get().activeRoom)).toBe(room);
-    expect(await guest.evaluate(() => window.deckoTest.get().p)).toEqual({ x: -1380, y: 870 });
+    expect(await guest.evaluate(() => window.deckoTest.get().p)).toEqual({ ...HARBOR });
     await expect
       .poll(() => host.evaluate(() => window.deckoTest.get().peers.find((p) => p.name === '새싹')?.x))
-      .toBe(-1380);
+      .toBe(HARBOR.x);
     const other = await newcomer.newPage();
     await boot(other, '/?test&intro');
     await other.click('#arrival-new');
@@ -634,7 +635,7 @@ test('one owned village leaves invited villages available', async ({ browser, ba
     await other.locator('#harborInvite button').click();
     await expect(other.locator('#arrival')).toBeHidden({ timeout: 12_000 });
     expect(await other.evaluate(() => window.deckoTest.get().activeRoom)).toBe(room);
-    expect(await other.evaluate(() => window.deckoTest.get().p)).toEqual({ x: -1380, y: 870 });
+    expect(await other.evaluate(() => window.deckoTest.get().p)).toEqual({ ...HARBOR });
   } finally {
     await owner.close();
     await visitor.close();
