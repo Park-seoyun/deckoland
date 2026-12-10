@@ -24,6 +24,7 @@ import {
   type Tool,
   treeObject,
 } from '../shared/gardening';
+import { HARBOR } from '../shared/island';
 import { loadLayout } from '../shared/layout';
 import { type MapRecipe, mapRecipeSchema, newMapRecipe } from '../shared/map-recipe';
 import { canSpend, type Pocket, pocketSchema, settlePocket, starterPocket } from '../shared/pocket';
@@ -36,7 +37,7 @@ import { plan } from './world';
 import { type Identity, LEGACY_SOLO, loadObject, soloKey, storeObject, VIEW_KEY, WorldLibrary } from './world-library';
 
 export type NetStatus = 'solo' | 'connecting' | 'online' | 'reconnecting';
-export type ModalName = 'menu' | 'style' | 'settings' | 'residents' | 'bag' | 'map' | 'profile' | 'forecast';
+export type ModalName = 'menu' | 'style' | 'settings' | 'residents' | 'bag' | 'map' | 'profile' | 'forecast' | 'harbor';
 export type ActionKey =
   | 'rename'
   | 'focus-start'
@@ -203,6 +204,7 @@ export class Game {
   spaceEvents: { msg: string; expires: number }[] = [];
   worldReady = false;
   places: Record<string, Place> = {};
+  harborAction: (() => void) | null = null;
   readonly sound = new Sound();
 
   constructor() {
@@ -213,6 +215,7 @@ export class Game {
     for (const [name, place] of Object.entries(this.layout.terrain.places)) this.places[name] = { ...place };
     this.places.home = { ...this.homePlace(this.slot), label: '내 집' };
     this.places.pot = { ...this.potPlace(this.slot), label: '화분 자리' };
+    this.places.harbor = { ...HARBOR, label: '선착장' };
     this.places.farm!.label = '들판';
     this.places.trail!.label = '과수원';
     this.places.shop!.label = '상점';

@@ -579,8 +579,10 @@ test('first arrivals choose a Decko, create a space and join from its invitation
 });
 
 test('one owned village leaves invited villages available', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
   const owner = await browser.newContext({ baseURL });
   const visitor = await browser.newContext({ baseURL });
+  const newcomer = await browser.newContext({ baseURL });
   try {
     const host = await owner.newPage();
     await boot(host, '/?test&intro');
@@ -590,6 +592,8 @@ test('one owned village leaves invited villages available', async ({ browser, ba
     await openMenuItem(host, '#worldSelect');
     await expect(host.locator('#arrival-new')).toBeHidden();
     await expect(host.locator('#arrival-solo')).toBeHidden();
+    await host.getByRole('button', { name: '내 마을 내가 만든 월드' }).click();
+    await expect(host.locator('#arrival')).toBeHidden();
     const guest = await visitor.newPage();
     await boot(guest, `/?test&intro#space=${room}`);
     await guest.click('#arrival-join');
@@ -599,14 +603,38 @@ test('one owned village leaves invited villages available', async ({ browser, ba
     await guest.click('#arrival-new');
     await guest.fill('#world-name', '새싹 마을');
     await enterShared(guest, '새싹', 'green');
-    await openMenuItem(guest, '#worldSelect');
-    await expect(guest.locator('#arrival-new')).toBeHidden();
-    await guest.getByRole('button', { name: '내 마을 참가한 월드' }).click();
+    expect(await guest.evaluate(() => window.deckoTest.go(window.deckoTest.places.harbor!))).toBe(true);
+    await expect(guest.locator('#actionLabel')).toHaveText('다른 마을 가기', { timeout: 35_000 });
+    await tapWorld(guest, -1548, 870);
+    await expect(guest.getByRole('dialog', { name: '다른 마을로 가기' })).toBeVisible();
+    await guest.fill('#harborCode', '잘못된 링크');
+    await guest.locator('#harborInvite button').click();
+    await expect(guest.locator('#harborStatus')).toContainText('초대 링크나 마을 코드를 확인해 줘.');
+    expect(await guest.evaluate(() => window.deckoTest.get().netStatus)).toBe('online');
+    await guest.locator('#harborVisits').getByRole('button', { name: '내 마을' }).click();
     await expect(guest.locator('#arrival')).toBeHidden();
     expect(await guest.evaluate(() => window.deckoTest.get().activeRoom)).toBe(room);
+    expect(await guest.evaluate(() => window.deckoTest.get().p)).toEqual({ x: -1380, y: 870 });
+    await expect
+      .poll(() => host.evaluate(() => window.deckoTest.get().peers.find((p) => p.name === '새싹')?.x))
+      .toBe(-1380);
+    const other = await newcomer.newPage();
+    await boot(other, '/?test&intro');
+    await other.click('#arrival-new');
+    await other.fill('#world-name', '처음 마을');
+    await enterShared(other, '달', 'red');
+    expect(await other.evaluate(() => window.deckoTest.go(window.deckoTest.places.harbor!))).toBe(true);
+    await expect(other.locator('#actionLabel')).toHaveText('다른 마을 가기', { timeout: 35_000 });
+    await other.keyboard.press('e');
+    await other.fill('#harborCode', room);
+    await other.locator('#harborInvite button').click();
+    await expect(other.locator('#arrival')).toBeHidden({ timeout: 12_000 });
+    expect(await other.evaluate(() => window.deckoTest.get().activeRoom)).toBe(room);
+    expect(await other.evaluate(() => window.deckoTest.get().p)).toEqual({ x: -1380, y: 870 });
   } finally {
     await owner.close();
     await visitor.close();
+    await newcomer.close();
   }
 });
 
@@ -964,6 +992,10 @@ test('single-file build runs offline and refuses to join a space @smoke', async 
   await createSolo(page, '바닷가', '덱코');
   await expect(page.locator('#netState')).toHaveText('혼자 월드');
   expect(await page.evaluate(() => window.deckoTest.get().netStatus)).toBe('solo');
+  expect(await page.evaluate(() => window.deckoTest.go(window.deckoTest.places.harbor!))).toBe(true);
+  await expect(page.locator('#actionLabel')).toHaveText('다른 마을 가기', { timeout: 35_000 });
+  await page.keyboard.press('e');
+  await expect(page.locator('#note')).toContainText('이 파일에서는 다른 마을에 갈 수 없어.');
   await page.screenshot({ path: testInfo.outputPath('offline-file.png') });
 });
 

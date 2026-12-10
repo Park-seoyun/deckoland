@@ -1,5 +1,6 @@
 // Client side of the shared space: connect, rejoin with the saved token, and apply server messages.
 import { INVITE_PATTERN } from '../shared/content';
+import { HARBOR } from '../shared/island';
 import { mapRecipeSchema } from '../shared/map-recipe';
 import type { ChatEntry, PasskeyMode, Presence, SelfState } from '../shared/protocol';
 import type { Point } from '../shared/village';
@@ -54,7 +55,15 @@ export function connect(
     color,
     title,
     usePasskey = false,
-  }: { resuming?: boolean; kind?: string; color?: string; title?: string; usePasskey?: boolean } = {},
+    arriveByBoat = false,
+  }: {
+    resuming?: boolean;
+    kind?: string;
+    color?: string;
+    title?: string;
+    usePasskey?: boolean;
+    arriveByBoat?: boolean;
+  } = {},
 ): void {
   if (__BUILD_TARGET__ === 'solo') {
     const text = '이 파일에서는 혼자 월드만 열 수 있어.';
@@ -200,6 +209,9 @@ export function connect(
       if (!resuming) game.queued = 0;
       if (Number.isFinite(m.serverNow)) game.clockSkew = (m.serverNow as number) - Date.now();
       game.palette(m.self as SelfState);
+      if (arriveByBoat && !resuming && !game.indoors) {
+        game.p = game.layout.walking.arrival(HARBOR, (x, y) => game.isClear(x, y));
+      }
       game.worldTitle = game.worldState?.title || sharedLabel(room);
       const persisted = game.library.remember({
         mode: 'shared',

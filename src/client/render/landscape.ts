@@ -1,7 +1,7 @@
 // A continuous tile floor, with independent water, bridges and buildings. The map's coordinates
 // are the shared collision/save coordinates, not pixels in a background collage.
 import type Phaser from 'phaser';
-import { houseBox } from '../../shared/island';
+import { HARBOR, houseBox } from '../../shared/island';
 import type { Rect } from '../../shared/map';
 import { type Shrub, shrubContact } from '../../shared/scenery';
 import { legacyTerrain, riverEdges, type Terrain } from '../../shared/terrain';
@@ -515,6 +515,52 @@ export class Landscape {
     this.add('bridge-deck', { ...deck, h: deck.h + 12 }, GROUND + 2, walkway);
     this.add('bridge-north', { x: deck.x, y: deck.y - 15, w: deck.w, h: 29 }, deck.y, railing);
     this.add('bridge-south', { x: deck.x, y: deck.y + deck.h - 1, w: deck.w, h: 29 }, deck.y + deck.h + 10, railing);
+
+    this.add('harbor', { x: HARBOR.x - 210, y: HARBOR.y - 66, w: 230, h: 110 }, HARBOR.y - 10, (g) => {
+      // A small boat and a wooden landing that meets the western shore.
+      g.fillStyle = '#405d5c55';
+      g.beginPath();
+      g.ellipse(44, 79, 43, 12, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#75533c';
+      g.beginPath();
+      g.moveTo(5, 61);
+      g.quadraticCurveTo(44, 52, 84, 61);
+      g.lineTo(72, 81);
+      g.quadraticCurveTo(44, 90, 16, 81);
+      g.closePath();
+      g.fill();
+      g.fillStyle = '#cda777';
+      g.fillRect(19, 63, 52, 5);
+      g.fillStyle = '#5d5140';
+      g.fillRect(78, 54, 152, 39);
+      g.fillStyle = '#ae8a5e';
+      for (let x = 82; x < 230; x += 16) g.fillRect(x, 49, 14, 37);
+      g.fillStyle = '#5d5140';
+      for (const x of [92, 155, 214]) {
+        g.fillRect(x, 40, 7, 61);
+        g.fillStyle = '#d0ad78';
+        g.fillRect(x, 40, 7, 5);
+        g.fillStyle = '#5d5140';
+      }
+      g.fillRect(193, 9, 7, 44);
+      g.fillStyle = '#efe3bf';
+      g.fillRect(177, 10, 40, 26);
+      g.fillStyle = '#56766e';
+      g.beginPath();
+      g.moveTo(185, 26);
+      g.lineTo(209, 26);
+      g.lineTo(201, 31);
+      g.lineTo(190, 31);
+      g.closePath();
+      g.fill();
+      g.fillRect(196, 15, 2, 11);
+      g.beginPath();
+      g.moveTo(198, 15);
+      g.lineTo(207, 23);
+      g.lineTo(198, 23);
+      g.fill();
+    });
 
     for (const [i, { x: tx, y: ty, r }] of terrain.roots.entries()) {
       const w = r * 3.6;

@@ -1,6 +1,7 @@
 // The Phaser scene: tiled terrain, depth-sorted actors, the zoom into the home cutaway,
 // and the per-frame simulation step (movement, camera, effects). HUD lives in the DOM.
 import Phaser from 'phaser';
+import { HARBOR, HARBOR_BOAT } from '../../shared/island';
 import { type Point, villageMap } from '../../shared/village';
 import type { Game } from '../app';
 import type { Input } from '../ui/input';
@@ -222,6 +223,16 @@ export class VillageScene extends Phaser.Scene {
   private tap(g: Point): void {
     const game = this.app;
     if (game.modal || game.indoors || game.arriving) return;
+    if (
+      g.x >= HARBOR_BOAT.x &&
+      g.x <= HARBOR_BOAT.x + HARBOR_BOAT.w &&
+      g.y >= HARBOR_BOAT.y &&
+      g.y <= HARBOR_BOAT.y + HARBOR_BOAT.h
+    ) {
+      if (game.near() === 'harbor') game.harborAction?.();
+      else game.go(HARBOR, () => game.harborAction?.());
+      return;
+    }
     if (game.tapLand(g)) return;
     for (const [i, h] of villageMap.homes.entries()) {
       if (i !== game.slot && Math.hypot(h.door.x - g.x, h.door.y - g.y) < 27) {

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { plan, visibleLine } from '../../src/client/world';
 import { cellAt, cellCenter, emptyGround } from '../../src/shared/gardening';
+import { HARBOR } from '../../src/shared/island';
 import { legacyLayout, loadLayout } from '../../src/shared/layout';
 import { type MapRecipe, mapRecipeSchema } from '../../src/shared/map-recipe';
 import { villageMap } from '../../src/shared/village';
@@ -43,7 +44,7 @@ test('generated terrain leaves home doors, both river banks and the key destinat
     const destinations = ['shop', 'plaza', 'trail', 'north', 'south', 'pond', 'west'].map(
       (name) => terrain.places[name]!,
     );
-    for (const goal of [...destinations, ...villageMap.homes.map(({ door }) => walking.arrival(door))]) {
+    for (const goal of [...destinations, HARBOR, ...villageMap.homes.map(({ door }) => walking.arrival(door))]) {
       expect(clear(goal.x, goal.y)).toBe(true);
       const route = plan(origin, goal, clear);
       expect(route.at(-1)).toEqual(goal);

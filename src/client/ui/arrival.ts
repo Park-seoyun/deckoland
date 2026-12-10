@@ -44,6 +44,7 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   const status = el('arrival-status');
   let ready = false;
   let busy = false;
+  let arriveByBoat = false;
   let task: Task | null = null;
   let retryFocus: HTMLElement | null = null;
 
@@ -86,7 +87,7 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   function join(room: string, identity: Pick<Identity, 'name'> & Partial<Identity>, title?: string): void {
     retryFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setBusy(true, '월드에 들어가는 중…');
-    connect(game, room, identity.name, networkHooks, { ...identity, title });
+    connect(game, room, identity.name, networkHooks, { ...identity, title, arriveByBoat });
   }
 
   function drawLibrary(): void {
@@ -130,6 +131,7 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   }
 
   function showLibrary(focus?: HTMLElement): void {
+    arriveByBoat = false;
     task = null;
     game.arriving = true;
     heading.textContent = '내 월드';
@@ -203,7 +205,7 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
     }
     retryFocus = buttonEl('arrival-sign-in');
     setBusy(true, '기기에서 패스키를 선택해 줘.');
-    connect(game, room, '', networkHooks, { usePasskey: true });
+    connect(game, room, '', networkHooks, { usePasskey: true, arriveByBoat });
   });
 
   ticket.addEventListener('cancel', (event) => {
@@ -268,6 +270,15 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
 
   return {
     show: showLibrary,
+    visit(room: string) {
+      showLibrary();
+      arriveByBoat = true;
+      const saved = game.library.shared(room);
+      if (saved?.token) join(room, { name: saved.name });
+      else if (saved) showPasskey(room);
+      else if (game.library.identity) join(room, game.library.identity);
+      else configure({ mode: 'join', room });
+    },
     ready() {
       if (ready) return;
       ready = true;

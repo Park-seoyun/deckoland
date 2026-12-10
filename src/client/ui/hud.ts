@@ -7,13 +7,14 @@ import { leaveWorld, type NetHooks } from '../net';
 import { canUsePasskeys } from '../passkeys';
 import type { PropsPainter } from '../render/props';
 import { forecast, type Sky } from '../render/weather';
-import { arrival, inviteLink } from './arrival';
+import { arrival, inviteCode, inviteLink } from './arrival';
 import { buttonEl, canvasEl, el, inputEl, selectEl } from './dom';
 import { Input } from './input';
 import { mapClick, paintMap } from './island-map';
 
 /** Action-button copy per spot. */
 const ACTION_LABELS: Record<string, string> = {
+  harbor: '다른 마을 가기',
   home: '집중 시작',
   shop: '화분 사기 · 15코인',
   plaza: '채팅 열기',
@@ -192,12 +193,35 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       profile: '내 덱코',
       residents: '마을 주민',
       forecast: '마을 일주일 날씨',
+      harbor: '다른 마을로 가기',
     };
     drawer.setAttribute('aria-label', name in title ? title[name as keyof typeof title] : '마을 메뉴');
     buttonEl('menuBack').hidden = !backToMenu;
     for (const p of document.querySelectorAll<HTMLElement>('[data-panel]')) p.hidden = p.dataset.panel !== name;
     if (name === 'bag') drawBag();
     if (name === 'map') paintMap(canvasEl('fullMap'), game, true);
+    if (name === 'harbor') {
+      inputEl('harborCode').value = '';
+      inputEl('harborCode').removeAttribute('aria-invalid');
+      el('harborStatus').textContent = '';
+      const visits = game.library
+        .entries()
+        .filter((entry) => entry.mode === 'shared' && entry.id !== game.activeRoom)
+        .slice(0, 8);
+      el('harborEmpty').hidden = visits.length > 0;
+      el('harborVisits').replaceChildren(
+        ...visits.map((entry) => {
+          const item = document.createElement('li');
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'world-row';
+          button.textContent = entry.title;
+          button.onclick = () => travelTo(entry.id);
+          item.append(button);
+          return item;
+        }),
+      );
+    }
     if (name === 'forecast') {
       el('forecastNote').textContent =
         game.state.weather === 'auto'
@@ -288,6 +312,10 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   }
 
   const act = (): void => {
+    if (!game.indoors && !game.modal && !game.friendChat && game.tool === 'hand' && game.near() === 'harbor') {
+      game.harborAction?.();
+      return;
+    }
     const wasIndoors = game.indoors;
     game.act();
     syncChat();
@@ -321,6 +349,34 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     passkeyStatus: setPasskeyStatus,
   };
   const start = arrival(game, painter, enterWorld, hooks);
+  function travelTo(room: string): void {
+    if (room === game.activeRoom) {
+      el('harborStatus').textContent = '지금 있는 마을이야.';
+      return;
+    }
+    closePanel();
+    leaveWorld(game);
+    setPasskeyStatus('', false);
+    chatInput.value = '';
+    drawLog();
+    start.visit(room);
+  }
+  game.harborAction = () => {
+    if (game.indoors || game.modal || game.arriving || game.friendChat) return;
+    if (__BUILD_TARGET__ === 'solo') game.notice('이 파일에서는 다른 마을에 갈 수 없어.');
+    else openPanel('harbor');
+  };
+  el('harborInvite').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const room = inviteCode(inputEl('harborCode').value);
+    if (!room) {
+      inputEl('harborCode').setAttribute('aria-invalid', 'true');
+      el('harborStatus').textContent = '초대 링크나 마을 코드를 확인해 줘.';
+      inputEl('harborCode').focus();
+      return;
+    }
+    travelTo(room);
+  });
 
   // ---- actions ----
   buttonEl('wave').onclick = () => {

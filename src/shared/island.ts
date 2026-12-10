@@ -51,6 +51,8 @@ export function extendWest(shore: readonly Point[]): Point[] {
 }
 
 export const SHORE = extendWest(BASE_SHORE);
+export const HARBOR = { x: -1380, y: 870 } as const;
+export const HARBOR_BOAT = { x: HARBOR.x - 210, y: HARBOR.y - 15, w: 84, h: 43 } as const;
 
 export const POND = { x: -387, y: -265, rx: 130, ry: 61 } as const;
 
