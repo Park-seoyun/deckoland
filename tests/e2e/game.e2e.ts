@@ -89,13 +89,21 @@ test('shared space: two players meet, chat and see the same ground edits', async
   await a.screenshot({ path: testInfo.outputPath('shared-meet.png') });
 
   // A new room is empty until the first message. Chat from the second player shows as a badge on the first.
-  await openMenuItem(b, '#chatToggle');
-  await expect(b.getByRole('log', { name: '대화 기록' })).toHaveText('아직 나눈 대화가 없어.');
-  await b.fill('#chatInput', '같은 마을에서 안녕');
-  await b.press('#chatInput', 'Enter');
+  await b.keyboard.press('/');
+  await expect(b.locator('#chatInput')).toBeFocused();
+  await expect(b.getByRole('log', { name: '채팅 기록' })).toHaveText('아직 나눈 대화가 없어.');
+  await b.keyboard.insertText('같은 마을에서 안녕');
+  await b.keyboard.press('Enter');
   await expect(b.locator('#log')).toContainText('같은 마을에서 안녕');
   await expect(b.locator('#log')).not.toContainText('아직 나눈 대화가 없어.');
-  await expect(a.locator('#unread')).toHaveText('1');
+  const unreadChat = a.getByRole('button', { name: '채팅, 읽지 않은 메시지 1개' });
+  await expect(unreadChat.locator('#unread')).toBeVisible();
+  await expect(a.locator('#menuToggle #unread')).toHaveCount(0);
+  await unreadChat.click();
+  await expect(a.locator('#chatInput')).toBeFocused();
+  await expect(a.locator('#log')).toContainText('같은 마을에서 안녕');
+  await expect(a.locator('#unread')).toBeHidden();
+  await a.keyboard.press('Escape');
 
   await b.keyboard.press('Escape');
   await expect(b.locator('#chat')).toBeHidden();
@@ -347,6 +355,74 @@ test('first arrivals choose a Decko, create a space and join from its invitation
   }
 });
 
+test('quick chat focuses the composer without moving or leaking shortcuts into the world', async ({ page }) => {
+  await boot(page, '/?test');
+  const canvas = page.locator('#field canvas');
+  const toggle = page.getByRole('button', { name: '채팅', exact: true });
+  const message = page.locator('#chatInput');
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+  // Opening while holding a movement key stops the character and doesn't type the opening slash.
+  await page.keyboard.down('d');
+  await page.keyboard.press('/');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue('');
+  const stopped = await page.evaluate(() => window.deckoTest.get().p);
+  await page.keyboard.up('d');
+  await holdKey(page, 'ArrowRight', 250);
+  await page.keyboard.type('wasd/e');
+  await expect(message).toHaveValue('wasd/e');
+  expect(await page.evaluate(() => window.deckoTest.get().p)).toEqual(stopped);
+
+  await page.keyboard.press('Escape');
+  await expect(canvas).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await holdKey(page, 'd', 300);
+  expect((await page.evaluate(() => window.deckoTest.get().p)).x).toBeGreaterThan(stopped.x + 10);
+
+  await page.keyboard.press('m');
+  await page.keyboard.press('/');
+  await expect(page.locator('#drawer')).toBeVisible();
+  await expect(page.locator('#chat')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await toggle.click();
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue('wasd/e');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#log')).toContainText('wasd/e');
+  await expect(message).toHaveValue('');
+  await toggle.click();
+  await expect(canvas).toBeFocused();
+});
+
+test('touch: the chat tap target and composer work in a narrow viewport', async ({ browser, baseURL }, testInfo) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 360, height: 640 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  try {
+    const page = await context.newPage();
+    await boot(page, '/?test');
+    const toggle = page.getByRole('button', { name: '채팅', exact: true });
+    await expect(toggle).toBeInViewport({ ratio: 1 });
+    await toggle.tap();
+    const message = page.locator('#chatInput');
+    await expect(message).toBeFocused();
+    await message.fill('안녕!');
+    await page.getByRole('button', { name: '보내기' }).tap();
+    await expect(page.locator('#log')).toContainText('안녕!');
+    await page.screenshot({ path: testInfo.outputPath('touch-quick-chat.png') });
+    await page.getByRole('button', { name: '채팅 닫기' }).tap();
+    await expect(page.locator('#field canvas')).toBeFocused();
+  } finally {
+    await context.close();
+  }
+});
+
 test('short viewport: first arrival validation and plaza chat return keyboard focus to the world', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 240 });
   await boot(page, '/?test&intro');
@@ -375,10 +451,10 @@ test('short viewport: first arrival validation and plaza chat return keyboard fo
   await page.keyboard.press('Escape');
 
   await openMenuItem(page, '[data-panel="menu"] [data-go="plaza"]');
-  await expect(page.locator('#actionLabel')).toHaveText('대화 열기', { timeout: 15_000 });
+  await expect(page.locator('#actionLabel')).toHaveText('채팅 열기', { timeout: 15_000 });
   await page.keyboard.press('e');
   const close = page.locator('#chatClose');
-  const log = page.getByRole('log', { name: '대화 기록' });
+  const log = page.getByRole('log', { name: '채팅 기록' });
   await expect(close).toBeFocused();
   await expect(log).toContainText('잠깐 쉴래?');
   await page.keyboard.press('Tab');
@@ -388,11 +464,18 @@ test('short viewport: first arrival validation and plaza chat return keyboard fo
   await expect(message).toBeFocused();
   await message.fill('광장에서 안녕');
   await message.dispatchEvent('compositionstart');
+  await page.keyboard.press('Escape');
+  await expect(message).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(log).not.toContainText('광장에서 안녕');
   await message.dispatchEvent('compositionend');
   await page.keyboard.press('Enter');
   await expect(log).toContainText('광장에서 안녕');
+  await log.focus();
+  const bottom = await log.evaluate((el) => el.scrollTop);
+  expect(bottom).toBeGreaterThan(0);
+  await page.keyboard.press('Home');
+  await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBe(0);
   await expect(close).toBeInViewport({ ratio: 1 });
   await expect(message).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: '보내기' })).toBeInViewport({ ratio: 1 });

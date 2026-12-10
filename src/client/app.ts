@@ -312,7 +312,6 @@ export class Game {
     this.state.start = self.focusStarted ?? (self.busyUntil ? self.busyUntil - FOCUS_MS : 0);
     if (this.state.start) {
       this.friendChat = false;
-      el('chat').hidden = true;
       this.route = [];
       this.target = null;
     }
@@ -624,7 +623,6 @@ export class Game {
       this.route = [];
       this.target = null;
       this.friendChat = false;
-      el('chat').hidden = true;
       this.save();
       this.publish(true);
       this.notice('집중을 시작했어.');
@@ -648,15 +646,9 @@ export class Game {
   }
 
   toggleChat(): void {
-    if (this.state.start) {
-      this.notice('집중을 끝내면 광장 대화를 열 수 있어.');
-      return;
-    }
+    if (this.arriving || this.modal || this.state.start) return;
     this.friendChat = !this.friendChat;
-    el('chat').hidden = !this.friendChat;
-    if (this.friendChat) {
-      this.queued = 0;
-    }
+    if (this.friendChat) this.queued = 0;
   }
 
   /** Shares my position and look; packets are throttled and deduplicated. */

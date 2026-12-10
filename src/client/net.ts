@@ -141,6 +141,7 @@ export function connect(
       const peers = (m.peers as Presence[] | undefined) ?? [];
       game.peers = new Map(peers.filter((a) => a.id !== game.owner).map((a) => [a.id, a as Peer]));
       game.roomMessages = (m.messages as ChatEntry[] | undefined) ?? [];
+      if (!resuming) game.queued = 0;
       if (Number.isFinite(m.serverNow)) game.clockSkew = (m.serverNow as number) - Date.now();
       game.world(m.world as never);
       game.palette(m.self as SelfState);
@@ -175,9 +176,7 @@ export function connect(
       const peer = game.peers.get(entry.id);
       if (peer) peer.spoke = { text: entry.text, until: game.t + 4 };
       if (game.friendChat && !game.state.start) hooks.drawLog();
-      else {
-        game.queued++;
-      }
+      else if (entry.id !== game.owner) game.queued++;
     } else if (type === 'error') {
       failure = (m.message as string) || '마을에 들어오지 못했어.';
       game.notice(failure);
@@ -234,6 +233,7 @@ export function leaveSpace(game: Game, hooks: NetHooks): void {
   game.clockSkew = 0;
   game.peers.clear();
   game.roomMessages = [];
+  game.queued = 0;
   game.actionPending.clear();
   game.activeRoom = '';
   game.netStatus = 'solo';

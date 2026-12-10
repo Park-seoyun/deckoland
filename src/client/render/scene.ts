@@ -120,9 +120,9 @@ export class VillageScene extends Phaser.Scene {
     this.garden = new GardenPainter(this);
     this.bindAvatarTouch();
     this.game.canvas.tabIndex = 0;
-    this.game.canvas.setAttribute('aria-label', '덱코랜드. 방향키로 걷고 E 키로 행동합니다.');
+    this.game.canvas.setAttribute('aria-label', '덱코랜드. 방향키로 걷고 E 키로 행동합니다. / 키로 채팅합니다.');
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (this.grab) return;
+      if (this.grab || this.app.friendChat) return;
       if ((pointer.event && (pointer.event as MouseEvent).button > 0) || pointer.rightButtonDown()) return;
       this.game.canvas.focus({ preventScroll: true });
       this.tap({
@@ -155,7 +155,8 @@ export class VillageScene extends Phaser.Scene {
         this.app.tool !== 'hand' ||
         this.app.state.start ||
         this.app.arriving ||
-        this.app.modal
+        this.app.modal ||
+        this.app.friendChat
       )
         return;
       const b = canvas.getBoundingClientRect();
@@ -466,7 +467,7 @@ export class VillageScene extends Phaser.Scene {
     for (const f of game.fx) f.life += dt;
     game.fx = game.fx.filter((f) => f.life < f.duration);
 
-    if (!game.state.start && !game.arriving && !game.modal && !this.grab) {
+    if (!game.state.start && !game.arriving && !game.modal && !game.friendChat && !this.grab) {
       const right = +(input.keys.has('d') || input.keys.has('arrowright'));
       const left = +(input.keys.has('a') || input.keys.has('arrowleft'));
       const down = +(input.keys.has('s') || input.keys.has('arrowdown'));

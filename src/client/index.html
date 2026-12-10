@@ -19,9 +19,26 @@
           <b id="where">강변</b>
           <span><time id="clock">--:--</time><span class="readout-dot" aria-hidden="true">·</span><span id="weatherLabel">맑음</span></span>
         </div>
-        <button id="menuToggle" class="world-chip menu-trigger" type="button" aria-keyshortcuts="M" aria-haspopup="dialog">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h10"/></svg><span>메뉴</span><span id="unread" hidden></span>
-        </button>
+        <div class="world-shortcuts">
+          <button id="chatToggle" class="world-chip" type="button" aria-controls="chat" aria-expanded="false" aria-keyshortcuts="/">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5H4v12h4v4l5-4h7zM8 9h8m-8 4h5"/></svg><span>채팅</span><kbd aria-hidden="true">/</kbd><span id="unread" aria-hidden="true" hidden></span>
+          </button>
+          <button id="menuToggle" class="world-chip" type="button" aria-keyshortcuts="M" aria-haspopup="dialog">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h10"/></svg><span>메뉴</span>
+          </button>
+        </div>
+        <section id="chat" class="glass" aria-labelledby="chat-title" hidden>
+          <header>
+            <h2 id="chat-title">마을 채팅</h2>
+            <button id="chatClose" type="button" aria-label="채팅 닫기">×</button>
+          </header>
+          <div id="log" role="log" aria-label="채팅 기록" tabindex="0"></div>
+          <p id="chatStatus" role="status"></p>
+          <form id="chatForm">
+            <input id="chatInput" maxlength="140" aria-label="메시지" placeholder="메시지 쓰기" autocomplete="off" enterkeyhint="send" />
+            <button class="hudbtn green">보내기</button>
+          </form>
+        </section>
         <div id="note" role="status" aria-live="polite"></div>
         <div id="spaceEvent" class="field-note" role="status" aria-live="polite" hidden></div>
         <div id="joystick" aria-hidden="true"><i id="joystickNub"></i></div>
@@ -43,19 +60,6 @@
           <button class="world-chip" id="wave" hidden>인사</button>
           <button id="go" class="world-chip primary-action" hidden><span id="actionLabel"></span><kbd id="actionKey" aria-hidden="true">E</kbd></button>
         </div>
-
-        <section id="chat" class="glass" aria-labelledby="chat-title" hidden>
-          <header>
-            <h2 id="chat-title">대화</h2>
-            <button id="chatClose" aria-label="대화 닫기">×</button>
-          </header>
-          <div id="log" role="log" aria-label="대화 기록" tabindex="0"></div>
-          <p id="chatStatus" role="status"></p>
-          <form id="chatForm">
-            <input id="chatInput" maxlength="140" aria-label="메시지" placeholder="메시지 쓰기" />
-            <button class="hudbtn green">보내기</button>
-          </form>
-        </section>
       </div>
 
       <section id="focusRoom" class="focus-meter glass" hidden aria-label="집중 시간">
@@ -112,7 +116,6 @@
             </nav>
             <div class="menu-actions">
               <button id="net">초대·참가</button>
-              <button id="chatToggle">대화</button>
               <button id="wardrobe">꾸미기</button>
               <button id="settings">설정</button>
             </div>
@@ -172,7 +175,7 @@
 
           <div data-panel="settings" hidden>
             <h2>설정</h2>
-            <p><strong>키보드</strong> WASD 이동 · E 행동 · Q 도구 · M 메뉴<br /><strong>게임패드</strong> 스틱 이동 · A 행동 · LB/RB 도구 · 메뉴 버튼</p>
+            <p><strong>키보드</strong> WASD 이동 · E 행동 · / 채팅 · Q 가방 · M 메뉴<br /><strong>게임패드</strong> 스틱 이동 · A 행동 · LB/RB 도구 · 메뉴 버튼</p>
             <div class="selection">
               <label>
                 시간

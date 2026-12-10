@@ -186,21 +186,36 @@ button {
     620 10px / 1.2 system-ui,
     sans-serif;
 }
-.menu-trigger {
+.world-shortcuts {
   position: absolute;
+  z-index: 2;
   top: var(--edge-top);
   right: var(--edge-right);
+  display: flex;
+  gap: 7px;
+}
+#chatToggle {
+  position: relative;
+}
+#chatToggle[aria-expanded="true"] {
+  background: #e2e8d9;
 }
 #unread {
+  position: absolute;
+  top: -5px;
+  right: -4px;
   display: grid;
   place-items: center;
-  min-width: 17px;
-  height: 17px;
+  min-width: 19px;
+  height: 19px;
   padding: 0 4px;
-  border-radius: 7px;
+  border: 1px solid var(--paper);
+  border-radius: 9px;
   background: #426250;
   color: #fffdf1;
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 .tool-control {
   position: absolute;
@@ -456,19 +471,21 @@ input[type="color"] {
   border-radius: 12px;
 }
 #chat {
+  --chat-top: calc(var(--edge-top) + 52px);
   position: absolute;
+  z-index: 1;
+  top: var(--chat-top);
   right: var(--edge-right);
-  bottom: calc(var(--edge-bottom) + 55px);
   width: min(356px, calc(100% - var(--edge-right) - var(--edge-left)));
-  max-height: calc(100% - var(--edge-bottom) - 55px - var(--edge-top));
+  max-height: calc(var(--chat-viewport-height, 100%) - var(--chat-top) - var(--edge-bottom));
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 8px 12px 10px;
+  padding: 4px 12px 10px;
 }
-/* A non-modal chat can cover these controls, but never their keyboard focus. */
-.hud :is(.mini-map, .menu-trigger, #wave):focus-visible {
-  z-index: 1;
+/* In a short window the log shrinks, and other HUD controls retain visible keyboard focus. */
+.hud :is(.mini-map:focus-visible, .tool-control:has(:focus-visible)) {
+  z-index: 2;
 }
 #chat header {
   display: flex;
@@ -482,7 +499,7 @@ input[type="color"] {
 }
 #log {
   min-height: 0;
-  max-height: min(220px, 34dvh);
+  max-height: 220px;
   overflow: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -656,6 +673,7 @@ dialog[open] {
   border-bottom: 1px solid var(--line);
 }
 .menu-actions {
+  grid-template-columns: repeat(3, auto);
   padding-top: 9px;
 }
 .menu-places button,

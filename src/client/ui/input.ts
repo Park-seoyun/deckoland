@@ -9,6 +9,7 @@ export interface InputActions {
   openPanel(name: 'style' | 'menu' | 'bag' | 'map'): void;
   closePanel(): void;
   toggleChat(): void;
+  openChat(): void;
 }
 
 const MOVE_KEYS = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's'];
@@ -53,29 +54,43 @@ export class Input {
 
   clear(): void {
     this.keys.clear();
-    this.movePad = null;
+    this.movePad = this.gamePad = null;
+    if (this.padPointer !== null) this.pad.releasePointerCapture(this.padPointer);
+    this.padPointer = null;
+    this.nub.style.transform = '';
   }
 
   private bindKeyboard(): void {
     const game = this.game;
     window.addEventListener('keydown', (e) => {
-      if (game.arriving) return;
+      if (game.arriving || e.defaultPrevented) return;
+      const composing = e.isComposing || game.composing || e.keyCode === 229;
       if (e.key === 'Escape') {
+        if (composing) return;
         if (game.modal) this.actions.closePanel();
-        else if (game.friendChat) this.actions.toggleChat();
-        else if (game.tool !== 'hand') game.equip('hand');
+        else if (game.friendChat) {
+          e.preventDefault();
+          this.actions.toggleChat();
+        } else if (game.tool !== 'hand' && !e.repeat) game.equip('hand');
         return;
       }
       const target = e.target as HTMLElement | null;
       if (
         game.modal ||
+        target?.isContentEditable ||
         ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '') ||
-        (e.isComposing && !PHYSICAL[e.code]) ||
+        (composing && !PHYSICAL[e.code]) ||
         e.metaKey ||
         e.ctrlKey ||
         e.altKey
       )
         return;
+      if (e.key === '/' && !composing && !e.repeat && !game.state.start) {
+        e.preventDefault();
+        this.actions.openChat();
+        return;
+      }
+      if (game.friendChat) return;
       const k = keyName(e);
       if (MOVE_KEYS.includes(k)) {
         e.preventDefault();
@@ -124,7 +139,7 @@ export class Input {
       this.nub.style.transform = '';
     };
     pad.onpointerdown = (e) => {
-      if (game.state.start || game.modal || e.button !== 0) return;
+      if (game.state.start || game.modal || game.friendChat || e.button !== 0) return;
       this.padPointer = e.pointerId;
       pad.setPointerCapture(e.pointerId);
       game.route = [];
@@ -186,13 +201,18 @@ export class Input {
     }
     const buttons = gp.buttons.map((b) => b.pressed);
     const pressed = (i: number) => !!buttons[i] && !this.gamePadPrev[i];
+    if (game.friendChat) {
+      if (pressed(1)) this.actions.toggleChat();
+      this.gamePad = null;
+      this.gamePadPrev = buttons;
+      return;
+    }
     if (pressed(9) && !game.state.start) {
       if (game.modal) this.actions.closePanel();
       else this.actions.openPanel('menu');
     }
     if (pressed(1)) {
       if (game.modal) this.actions.closePanel();
-      else if (game.friendChat) this.actions.toggleChat();
       else if (game.route.length) {
         game.route = [];
         game.target = null;

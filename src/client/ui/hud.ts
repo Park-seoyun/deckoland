@@ -15,7 +15,7 @@ import { mapClick, paintMap } from './island-map';
 const ACTION_LABELS: Record<string, string> = {
   home: '집중 시작',
   shop: '화분 사기 · 15코인',
-  plaza: '대화 열기',
+  plaza: '채팅 열기',
   pot: '화분 놓기',
   mail: '우체통 열기',
 };
@@ -46,8 +46,13 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   let input: Input;
   let backToMenu = false;
   const drawer = document.querySelector<HTMLDialogElement>('#drawer')!;
+  const chat = el('chat');
+  const chatToggle = buttonEl('chatToggle');
+  const chatInput = inputEl('chatInput');
+  let displayedUnread = 0;
   function equip(tool: Tool): void {
     if (game.modal === 'bag') closePanel();
+    if (game.friendChat) toggleChat();
     game.equip(tool);
     focusCanvas();
   }
@@ -157,27 +162,59 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     buttonEl('closeModal').focus();
   }
 
-  function syncChat(wasOpen: boolean): void {
-    if (wasOpen === game.friendChat) return;
+  function syncUnread(): void {
+    if (displayedUnread === game.queued) return;
+    displayedUnread = game.queued;
+    const unread = el('unread');
+    unread.hidden = displayedUnread === 0;
+    unread.textContent = displayedUnread > 99 ? '99+' : String(displayedUnread);
+    if (displayedUnread) chatToggle.setAttribute('aria-label', `채팅, 읽지 않은 메시지 ${displayedUnread}개`);
+    else chatToggle.removeAttribute('aria-label');
+  }
+
+  function fitChat(): void {
+    const viewport = window.visualViewport;
+    // The keyboard can shrink the visible area without changing the game's layout viewport.
+    if (game.friendChat && viewport?.scale === 1) {
+      chat.style.setProperty('--chat-viewport-height', `${viewport.height}px`);
+    } else chat.style.removeProperty('--chat-viewport-height');
+  }
+
+  function syncChat(compose = false): void {
+    const hidden = !game.friendChat;
+    if (chat.hidden === hidden) return;
+    chat.hidden = hidden;
+    chatToggle.setAttribute('aria-expanded', String(game.friendChat));
     el('chatStatus').textContent = '';
+    syncUnread();
+    fitChat();
     if (game.friendChat) {
+      input.clear();
+      game.route = [];
+      game.target = null;
       drawLog();
-      buttonEl('chatClose').focus();
-    } else focusCanvas();
+      (compose ? chatInput : buttonEl('chatClose')).focus({ preventScroll: true });
+    } else {
+      game.composing = false;
+      focusCanvas();
+    }
   }
 
   const act = (): void => {
-    const wasOpen = game.friendChat;
     game.act();
-    syncChat(wasOpen);
+    syncChat();
   };
-  const toggleChat = (): void => {
-    const wasOpen = game.friendChat;
+  function toggleChat(compose = false): void {
     game.toggleChat();
-    syncChat(wasOpen);
+    syncChat(compose);
+  }
+  const openChat = (): void => {
+    if (game.friendChat) chatInput.focus({ preventScroll: true });
+    else toggleChat(true);
   };
 
-  input = new Input(game, { act, equip, openPanel, closePanel, toggleChat });
+  input = new Input(game, { act, equip, openPanel, closePanel, toggleChat, openChat });
+  window.visualViewport?.addEventListener('resize', fitChat);
   drawer.addEventListener('cancel', (e) => {
     e.preventDefault();
     closePanel();
@@ -229,11 +266,8 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   buttonEl('settings').onclick = () => openPanel('settings');
   buttonEl('net').onclick = () => openPanel('join');
   buttonEl('closeModal').onclick = closePanel;
-  buttonEl('chatToggle').onclick = () => {
-    closePanel();
-    toggleChat();
-  };
-  buttonEl('chatClose').onclick = toggleChat;
+  chatToggle.onclick = () => toggleChat(true);
+  buttonEl('chatClose').onclick = () => toggleChat();
 
   for (const k of ['kind', 'accessory', 'roof', 'decor'] as const) {
     selectEl(k).onchange = () => {
@@ -281,11 +315,10 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   };
 
   // ---- chat ----
-  const chatInput = inputEl('chatInput');
   chatInput.addEventListener('compositionstart', () => (game.composing = true));
   chatInput.addEventListener('compositionend', () => (game.composing = false));
   chatInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.isComposing || game.composing || e.keyCode === 229)) e.preventDefault();
+    if (e.key === 'Enter' && (e.isComposing || game.composing || e.keyCode === 229 || e.repeat)) e.preventDefault();
   });
   el('chatForm').addEventListener('submit', (ev) => {
     ev.preventDefault();
@@ -305,6 +338,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       drawLog();
     }
     chatInput.value = '';
+    chatInput.focus({ preventScroll: true });
   });
 
   // ---- shared space ----
@@ -348,6 +382,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   // ---- throttled readout ----
   function refresh(sky: Sky): void {
     start.ready();
+    syncChat();
     const near = game.near();
     if (game.friendChat && game.netStatus === 'online' && el('chatStatus').textContent) {
       el('chatStatus').textContent = '';
@@ -391,15 +426,14 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     buttonEl('wave').hidden =
       !game.owner ||
       !!game.state.start ||
+      game.friendChat ||
       ![...game.peers.values()].some(
         (m) => !m.busy && Number.isFinite(m.x) && Math.hypot(game.p.x - (m.x ?? 0), game.p.y - (m.y ?? 0)) < 132,
       );
     const count = el('spaceCount');
     count.hidden = !game.owner;
     count.textContent = game.owner ? `${game.peers.size + 1}명` : '';
-    el('unread').hidden = game.queued === 0;
-    el('unread').textContent = String(game.queued);
-    buttonEl('chatToggle').textContent = game.queued ? `대화 ${game.queued}` : '대화';
+    syncUnread();
     if (!game.spaceEvents.some((e) => e.expires > Date.now())) el('spaceEvent').hidden = true;
 
     const focusing = !!game.state.start;
