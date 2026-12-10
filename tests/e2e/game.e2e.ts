@@ -5,6 +5,23 @@ import { IDLE_SLEEP_MS, IDLE_WALK_HOME_MS } from '../../src/shared/content';
 
 const MEADOW = { w: 192, h: 192 };
 
+test('village forecast follows the active weather setting and returns focus to the world', async ({ page }) => {
+  await boot(page, '/?test');
+  await page.click('#forecastButton');
+  await expect(page.locator('#forecastDays li')).toHaveCount(7);
+  await expect(page.locator('#forecastDays li').first()).toContainText(
+    (await page.locator('#weatherLabel').textContent()) ?? '',
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#field canvas')).toBeFocused();
+  await openMenuItem(page, '#settings');
+  await page.selectOption('#set-weather', 'snow');
+  await page.selectOption('#set-time', 'dawn');
+  await page.click('#closeModal');
+  await page.click('#forecastButton');
+  await expect(page.locator('#forecastDays li').filter({ hasText: '눈' })).toHaveCount(7);
+});
+
 async function boot(page: Page, url: string): Promise<void> {
   await page.goto(url);
   await page.waitForFunction(() => window.deckoTest && document.getElementById('loading')!.hidden === true);

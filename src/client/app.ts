@@ -35,7 +35,7 @@ import { plan } from './world';
 import { type Identity, LEGACY_SOLO, loadObject, soloKey, storeObject, VIEW_KEY, WorldLibrary } from './world-library';
 
 export type NetStatus = 'solo' | 'connecting' | 'online' | 'reconnecting';
-export type ModalName = 'menu' | 'style' | 'settings' | 'residents' | 'bag' | 'map' | 'profile';
+export type ModalName = 'menu' | 'style' | 'settings' | 'residents' | 'bag' | 'map' | 'profile' | 'forecast';
 export type ActionKey =
   | 'rename'
   | 'focus-start'
@@ -76,7 +76,7 @@ export interface Profile extends Identity {
   roof: string;
   decor: string;
   weather: 'auto' | 'clear' | 'rain' | 'snow';
-  time: 'auto' | 'day' | 'evening' | 'night';
+  time: 'auto' | 'dawn' | 'morning' | 'day' | 'evening' | 'night';
   lowMotion: boolean;
 }
 

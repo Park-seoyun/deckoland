@@ -2,8 +2,7 @@
 // It never touches the world or input; the clock and forecast only decide what to draw.
 
 const SEQUENCE = ['clear', 'rain', 'clear', 'snow', 'rain', 'clear'] as const;
-const PERIOD = 10 * 60 * 1000;
-const TIMES = ['day', 'evening', 'night'] as const;
+const TIMES = ['dawn', 'morning', 'day', 'evening', 'night'] as const;
 const WEATHER = ['clear', 'rain', 'snow'] as const;
 
 export type TimeOfDay = (typeof TIMES)[number];
@@ -19,19 +18,37 @@ export interface Sky {
 const wrap = (n: number, m: number) => ((n % m) + m) % m;
 const lerp = (a: number, b: number, n: number) => a + (b - a) * n;
 
-/** Auto mode follows the device clock for time of day and a ten-minute cycle for weather. */
+/** A local calendar day identifies the same forecast and actual automatic weather. */
+function dayWeather(date: Date): WeatherKind {
+  const day = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000);
+  return SEQUENCE[wrap(day * 7 + Math.floor(day / 5), SEQUENCE.length)]!;
+}
+
+export function forecast(now = Date.now(), weather: WeatherSetting = 'auto'): { date: Date; weather: WeatherKind }[] {
+  const today = new Date(now);
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i, 12);
+    return { date, weather: weather === 'auto' ? dayWeather(date) : weather };
+  });
+}
+
+/** Auto mode follows the device clock and a deterministic daily village forecast. */
 export function resolveSky(now = Date.now(), options: { time?: TimeSetting; weather?: WeatherSetting } = {}): Sky {
   const hour = new Date(now).getHours();
   const time = TIMES.includes(options.time as TimeOfDay)
     ? (options.time as TimeOfDay)
-    : hour >= 6 && hour < 17
-      ? 'day'
-      : hour >= 17 && hour < 20
-        ? 'evening'
-        : 'night';
+    : hour >= 5 && hour < 7
+      ? 'dawn'
+      : hour >= 7 && hour < 11
+        ? 'morning'
+        : hour >= 11 && hour < 17
+          ? 'day'
+          : hour >= 17 && hour < 20
+            ? 'evening'
+            : 'night';
   const weather = WEATHER.includes(options.weather as WeatherKind)
     ? (options.weather as WeatherKind)
-    : SEQUENCE[wrap(Math.floor(now / PERIOD), SEQUENCE.length)]!;
+    : dayWeather(new Date(now));
   return { weather, time };
 }
 
@@ -119,7 +136,14 @@ export class Atmosphere {
 
   private sky(time: TimeOfDay, weather: WeatherKind): void {
     const ctx = this.ctx!;
-    if (time === 'evening') {
+    if (time === 'dawn') {
+      const g = ctx.createLinearGradient(0, 0, 0, this.h);
+      g.addColorStop(0, 'rgba(125,111,161,.26)');
+      g.addColorStop(1, 'rgba(233,170,153,.16)');
+      this.wash(g);
+    } else if (time === 'morning') {
+      this.wash('rgba(255,224,164,.12)');
+    } else if (time === 'evening') {
       const g = ctx.createLinearGradient(0, 0, this.w * 0.3, this.h);
       g.addColorStop(0, 'rgba(239,136,72,.27)');
       g.addColorStop(0.58, 'rgba(221,122,74,.10)');

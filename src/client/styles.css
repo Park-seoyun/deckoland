@@ -131,6 +131,24 @@ button {
   border-radius: 9px;
   line-height: 1.15;
   box-shadow: 0 2px 8px #24322a1f;
+  border: 0;
+  text-align: left;
+}
+.world-readout:hover {
+  background: #344d40ed;
+}
+.forecast-days {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.forecast-days li {
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #e3e9d9;
 }
 .world-readout b {
   font-size: 15px;

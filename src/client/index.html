@@ -15,10 +15,10 @@
       <div id="loading">마을 불러오는 중…</div>
 
       <div class="hud">
-        <div class="world-readout" role="group" aria-label="현재 위치와 날씨">
+        <button id="forecastButton" type="button" class="world-readout" aria-label="마을 일주일 날씨 예보 열기" aria-haspopup="dialog">
           <b id="where">강변</b>
           <span><time id="clock">--:--</time><span class="readout-dot" aria-hidden="true">·</span><span id="weatherLabel">맑음</span></span>
-        </div>
+        </button>
         <div class="world-shortcuts">
           <button id="chatToggle" class="world-chip" type="button" aria-controls="chat" aria-expanded="false" aria-keyshortcuts="/">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5H4v12h4v4l5-4h7zM8 9h8m-8 4h5"/></svg><span>채팅</span><kbd aria-hidden="true">/</kbd><span id="unread" aria-hidden="true" hidden></span>
@@ -147,6 +147,12 @@
             </nav>
           </div>
 
+          <div data-panel="forecast" hidden>
+            <h2>마을 일주일 날씨</h2>
+            <p id="forecastNote"></p>
+            <ul id="forecastDays" class="forecast-days" aria-label="오늘부터 7일간의 마을 날씨"></ul>
+          </div>
+
           <div data-panel="bag" hidden>
             <h2>가방</h2>
             <div class="bag-items" aria-label="배치할 물건">
@@ -218,7 +224,7 @@
             <div class="selection">
               <label>
                 시간
-                <select id="set-time"><option value="auto">자동</option><option value="day">낮</option><option value="evening">저녁</option><option value="night">밤</option></select>
+                <select id="set-time"><option value="auto">자동</option><option value="dawn">새벽</option><option value="morning">아침</option><option value="day">점심</option><option value="evening">저녁</option><option value="night">밤</option></select>
               </label>
               <label>
                 날씨

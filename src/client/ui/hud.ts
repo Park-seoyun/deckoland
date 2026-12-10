@@ -6,7 +6,7 @@ import type { Game, ModalName, Profile } from '../app';
 import { leaveWorld, type NetHooks } from '../net';
 import { canUsePasskeys } from '../passkeys';
 import type { PropsPainter } from '../render/props';
-import type { Sky } from '../render/weather';
+import { forecast, type Sky } from '../render/weather';
 import { arrival, inviteLink } from './arrival';
 import { buttonEl, canvasEl, el, inputEl, selectEl } from './dom';
 import { Input } from './input';
@@ -180,12 +180,36 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     if (game.friendChat) toggleChat();
     backToMenu = name !== 'menu' && (backToMenu || game.modal === 'menu');
     game.modal = name;
-    const title = { map: '섬 지도', bag: '가방', profile: '내 덱코', residents: '마을 주민' };
+    const title = {
+      map: '섬 지도',
+      bag: '가방',
+      profile: '내 덱코',
+      residents: '마을 주민',
+      forecast: '마을 일주일 날씨',
+    };
     drawer.setAttribute('aria-label', name in title ? title[name as keyof typeof title] : '마을 메뉴');
     buttonEl('menuBack').hidden = !backToMenu;
     for (const p of document.querySelectorAll<HTMLElement>('[data-panel]')) p.hidden = p.dataset.panel !== name;
     if (name === 'bag') drawBag();
     if (name === 'map') paintMap(canvasEl('fullMap'), game, true);
+    if (name === 'forecast') {
+      el('forecastNote').textContent =
+        game.state.weather === 'auto'
+          ? '마을의 가상 날씨예요. 날씨는 매일 바뀌어요.'
+          : '설정에서 고른 날씨가 계속 적용돼요.';
+      const list = el('forecastDays');
+      list.replaceChildren();
+      const format = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short' });
+      for (const [i, day] of forecast(Date.now(), game.state.weather).entries()) {
+        const item = document.createElement('li');
+        const date = document.createElement('span');
+        const weather = document.createElement('strong');
+        date.textContent = `${i === 0 ? '오늘 · ' : ''}${format.format(day.date)}`;
+        weather.textContent = WEATHER_LABEL[day.weather]!;
+        item.append(date, weather);
+        list.append(item);
+      }
+    }
     if (name === 'style') {
       game.draft = {
         kind: game.state.kind,
@@ -308,6 +332,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     });
   for (const b of toolButtons) b.addEventListener('click', () => equip(b.dataset.tool as Tool));
   buttonEl('bagButton').onclick = () => openPanel('bag');
+  buttonEl('forecastButton').onclick = () => openPanel('forecast');
   buttonEl('mapButton').onclick = () => openPanel('map');
   canvasEl('fullMap').onclick = (e) => {
     const goal = mapClick(canvasEl('fullMap'), e);
