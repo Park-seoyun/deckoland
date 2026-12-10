@@ -109,10 +109,13 @@ test('renames an existing resident and resumes the same house with a passkey on 
 
 test('renaming a solo resident survives reload without offering passkey registration', async ({ page }) => {
   await page.goto('/?test&intro');
-  await page.click('#arrival-solo');
-  await page.fill('#world-name', '숲의 섬');
-  await page.locator('#arrival-name').fill('풀잎');
-  await page.click('#world-submit');
+  await page.evaluate(() => {
+    const id = '1234567890abcdef1234567890abcdef';
+    localStorage.setItem('deckoland-worlds', JSON.stringify({ [id]: { mode: 'solo', id, title: '숲의 섬' } }));
+    localStorage.setItem(`deckoland-solo-${id}`, JSON.stringify({ name: '풀잎' }));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: '숲의 섬', exact: true }).click();
   await menu(page, '내 덱코');
   await expect(page.getByRole('button', { name: '패스키 등록' })).toBeHidden();
   await page.locator('#profileName').fill('새싹');

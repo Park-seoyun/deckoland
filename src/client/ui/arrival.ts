@@ -90,6 +90,11 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   }
 
   function drawLibrary(): void {
+    const ownVillage = game.library.hasOwnVillage();
+    const soloWorlds = game.library.entries().some((entry) => entry.mode === 'solo');
+    el('worlds-solo-section').hidden = __BUILD_TARGET__ !== 'solo' && !soloWorlds;
+    buttonEl('arrival-solo').hidden = __BUILD_TARGET__ !== 'solo' || ownVillage;
+    buttonEl('arrival-new').hidden = ownVillage;
     for (const mode of ['solo', 'shared'] as const) {
       const entries = el(`worlds-${mode}`);
       const worlds = game.library.entries().filter((entry) => entry.mode === mode);
@@ -135,16 +140,24 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
     drawLibrary();
     setBusy(false);
     if (!ticket.open) ticket.showModal();
-    (focus ?? library.querySelector<HTMLButtonElement>('.world-row') ?? buttonEl('arrival-solo')).focus();
+    (focus && !focus.hidden
+      ? focus
+      : (library.querySelector<HTMLButtonElement>('.world-row') ??
+        buttonEl(__BUILD_TARGET__ === 'solo' ? 'arrival-solo' : 'arrival-new'))
+    ).focus();
   }
 
   function configure(next: Task): void {
+    if (next.mode !== 'join' && game.library.hasOwnVillage()) {
+      showLibrary();
+      status.textContent = '이미 내 마을이 있어. 목록에서 다시 들어갈 수 있어.';
+      return;
+    }
     task = next;
     const identity = game.library.identity;
     library.hidden = true;
     form.hidden = false;
-    heading.textContent =
-      next.mode === 'join' ? '주민으로 참가' : next.mode === 'solo' ? '새 혼자 월드' : '새 멀티플레이 월드';
+    heading.textContent = next.mode === 'join' ? '마을에 방문하기' : '내 마을 만들기';
     buttonEl('world-submit').textContent = next.mode === 'join' ? '주민으로 참가' : '월드 만들기';
     el('world-title-field').hidden = next.mode === 'join';
     title.disabled = next.mode === 'join';
@@ -208,6 +221,11 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!task || busy) return;
+    if (task.mode !== 'join' && game.library.hasOwnVillage()) {
+      showLibrary();
+      status.textContent = '이미 내 마을이 있어. 목록에서 다시 들어갈 수 있어.';
+      return;
+    }
     const player = name.value.trim();
     const worldName = title.value.trim();
     if (!player) {

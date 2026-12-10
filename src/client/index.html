@@ -74,15 +74,16 @@
         <div class="arrival-content">
           <h1 id="arrival-title">내 월드</h1>
           <div id="arrival-library" class="world-library">
-            <section aria-labelledby="worlds-solo-title">
-              <h2 id="worlds-solo-title">혼자 월드</h2>
+            <section id="worlds-solo-section" aria-labelledby="worlds-solo-title">
+              <h2 id="worlds-solo-title">저장된 혼자 마을</h2>
               <ul id="worlds-solo" class="world-list" hidden></ul>
-              <button type="button" class="hudbtn" id="arrival-solo">혼자 월드 만들기</button>
+              <button type="button" class="hudbtn" id="arrival-solo">내 마을 만들기</button>
             </section>
             <section id="worlds-shared-section" aria-labelledby="worlds-shared-title">
-              <h2 id="worlds-shared-title">멀티플레이 월드</h2>
+              <h2 id="worlds-shared-title">내 마을과 방문한 마을</h2>
               <ul id="worlds-shared" class="world-list" hidden></ul>
-              <button type="button" class="hudbtn" id="arrival-new">멀티플레이 월드 만들기</button>
+              <button type="button" class="hudbtn" id="arrival-new">내 마을 만들기</button>
+              <p>내 마을은 이 브라우저에서 하나만 만들 수 있어요.</p>
               <form id="arrival-invite">
                 <label for="arrival-code">초대 링크 또는 마을 코드</label>
                 <div class="invite-entry"><input id="arrival-code" autocomplete="off" maxlength="280" autocapitalize="none" aria-describedby="arrival-status" />
