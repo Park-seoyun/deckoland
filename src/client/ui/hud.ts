@@ -81,6 +81,12 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     const lines = game.owner
       ? game.roomMessages
       : [{ name: '노랑', text: '잠깐 쉴래?' }, ...game.state.messages.map((m) => ({ name: m.who, text: m.text }))];
+    if (!lines.length) {
+      const empty = document.createElement('p');
+      empty.className = 'chat-empty';
+      empty.textContent = '아직 나눈 대화가 없어.';
+      log.append(empty);
+    }
     for (const m of lines) {
       const p = document.createElement('p');
       const name = document.createElement('strong');
@@ -151,12 +157,24 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     buttonEl('closeModal').focus();
   }
 
-  const act = (): void => void game.act();
-  const toggleChat = (): void => {
-    game.toggleChat();
+  function syncChat(wasOpen: boolean): void {
+    if (wasOpen === game.friendChat) return;
+    el('chatStatus').textContent = '';
     if (game.friendChat) {
       drawLog();
+      buttonEl('chatClose').focus();
     } else focusCanvas();
+  }
+
+  const act = (): void => {
+    const wasOpen = game.friendChat;
+    game.act();
+    syncChat(wasOpen);
+  };
+  const toggleChat = (): void => {
+    const wasOpen = game.friendChat;
+    game.toggleChat();
+    syncChat(wasOpen);
   };
 
   input = new Input(game, { act, equip, openPanel, closePanel, toggleChat });
@@ -166,7 +184,9 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   });
   const hooks: NetHooks = {
     drawLog,
-    closePanel,
+    closePanel: () => {
+      if (drawer.open) closePanel();
+    },
     entered: enterWorld,
     connectFailed: (message) => {
       el('joinStatus').textContent = message;
@@ -273,9 +293,10 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     if (!text || !game.friendChat || game.composing || game.state.start) return;
     if (game.netStatus !== 'solo') {
       if (!game.owner || game.socket?.readyState !== 1) {
-        game.notice('연결이 돌아오면 채팅할 수 있어.');
+        el('chatStatus').textContent = '연결이 돌아오면 다시 보내 줘.';
         return;
       }
+      el('chatStatus').textContent = '';
       game.send({ type: 'chat', text });
     } else {
       game.state.messages.push({ who: '나', text }, { who: '노랑', text: '좋아, 광장에서 쉬었다 가자!' });
@@ -328,6 +349,9 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   function refresh(sky: Sky): void {
     start.ready();
     const near = game.near();
+    if (game.friendChat && game.netStatus === 'online' && el('chatStatus').textContent) {
+      el('chatStatus').textContent = '';
+    }
     const msLeft = game.state.start
       ? Math.max(0, (game.onlineSelf?.busyUntil ?? game.state.start + FOCUS_MS) - game.worldNow())
       : 0;

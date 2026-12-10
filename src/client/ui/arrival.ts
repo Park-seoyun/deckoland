@@ -45,6 +45,12 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
     }
   };
   const status = el('arrival-status');
+  field.addEventListener('input', () => field.setCustomValidity(''));
+  code.addEventListener('input', () => {
+    if (!code.hasAttribute('aria-invalid')) return;
+    code.removeAttribute('aria-invalid');
+    status.textContent = '';
+  });
   let opened = false;
   let busy = false;
   let createdRoom = '';
@@ -97,7 +103,11 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   identity.addEventListener('submit', (event) => {
     event.preventDefault();
     const name = field.value.trim();
-    if (!name) return field.focus();
+    if (!name) {
+      field.setCustomValidity('이름을 입력해 줘.');
+      field.reportValidity();
+      return;
+    }
     field.value = name;
     showDestinations();
   });
@@ -105,14 +115,17 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
     event.preventDefault();
     const room = inviteCode(code.value);
     if (!room) {
+      code.setAttribute('aria-invalid', 'true');
       setBusy(false, '초대 링크나 마을 코드를 확인해 줘.');
       code.focus();
       return;
     }
+    code.removeAttribute('aria-invalid');
     journey(room);
   });
   buttonEl('arrival-back').onclick = () => {
     setBusy(false);
+    code.removeAttribute('aria-invalid');
     destination.hidden = true;
     el('arrival-title').textContent = '첫 방문';
     identity.hidden = false;

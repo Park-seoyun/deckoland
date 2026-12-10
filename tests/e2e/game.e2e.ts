@@ -88,11 +88,13 @@ test('shared space: two players meet, chat and see the same ground edits', async
   await expect(a.locator('#spaceEvent')).toContainText('민트님이 인사했어.');
   await a.screenshot({ path: testInfo.outputPath('shared-meet.png') });
 
-  // Chat from the second player shows as a badge on the first.
+  // A new room is empty until the first message. Chat from the second player shows as a badge on the first.
   await openMenuItem(b, '#chatToggle');
+  await expect(b.getByRole('log', { name: '대화 기록' })).toHaveText('아직 나눈 대화가 없어.');
   await b.fill('#chatInput', '같은 마을에서 안녕');
   await b.press('#chatInput', 'Enter');
   await expect(b.locator('#log')).toContainText('같은 마을에서 안녕');
+  await expect(b.locator('#log')).not.toContainText('아직 나눈 대화가 없어.');
   await expect(a.locator('#unread')).toHaveText('1');
 
   await b.keyboard.press('Escape');
@@ -343,6 +345,64 @@ test('first arrivals choose a Decko, create a space and join from its invitation
     await first.close();
     await guest.close();
   }
+});
+
+test('short viewport: first arrival validation and plaza chat return keyboard focus to the world', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 240 });
+  await boot(page, '/?test&intro');
+  const name = page.locator('#arrival-name');
+  await expect(name).toBeFocused();
+  await name.fill('   ');
+  await page.keyboard.press('Enter');
+  expect(await name.evaluate((e: HTMLInputElement) => e.validationMessage)).toBe('이름을 입력해 줘.');
+  await name.fill('풀잎');
+  await page.keyboard.press('Enter');
+  const code = page.locator('#arrival-code');
+  await code.fill('잘못된 링크');
+  await page.keyboard.press('Enter');
+  await expect(code).toBeFocused();
+  await expect(code).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#arrival-status')).toHaveText('초대 링크나 마을 코드를 확인해 줘.');
+  await code.fill('다른 링크');
+  await expect(code).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#arrival-status')).toBeEmpty();
+  await page.click('#arrival-back');
+  await expect(name).toHaveValue('풀잎');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.click('#mapButton');
+  await expect(page.getByRole('dialog', { name: '섬 지도' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await openMenuItem(page, '[data-panel="menu"] [data-go="plaza"]');
+  await expect(page.locator('#actionLabel')).toHaveText('대화 열기', { timeout: 15_000 });
+  await page.keyboard.press('e');
+  const close = page.locator('#chatClose');
+  const log = page.getByRole('log', { name: '대화 기록' });
+  await expect(close).toBeFocused();
+  await expect(log).toContainText('잠깐 쉴래?');
+  await page.keyboard.press('Tab');
+  await expect(log).toBeFocused();
+  await page.keyboard.press('Tab');
+  const message = page.locator('#chatInput');
+  await expect(message).toBeFocused();
+  await message.fill('광장에서 안녕');
+  await message.dispatchEvent('compositionstart');
+  await page.keyboard.press('Enter');
+  await expect(log).not.toContainText('광장에서 안녕');
+  await message.dispatchEvent('compositionend');
+  await page.keyboard.press('Enter');
+  await expect(log).toContainText('광장에서 안녕');
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await expect(message).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: '보내기' })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  const canvas = page.locator('#field canvas');
+  await expect(canvas).toBeFocused();
+  await expect(canvas).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('e');
+  await close.click();
+  await expect(canvas).toBeFocused();
 });
 
 test('the orchard shares the same surface and the shortcut walks there from the menu', async ({ page }, testInfo) => {

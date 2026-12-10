@@ -15,7 +15,7 @@
       <div id="loading">마을 불러오는 중…</div>
 
       <div class="hud">
-        <div class="world-readout" aria-label="현재 위치와 날씨">
+        <div class="world-readout" role="group" aria-label="현재 위치와 날씨">
           <b id="where">강변</b>
           <span><time id="clock">--:--</time><span class="readout-dot" aria-hidden="true">·</span><span id="weatherLabel">맑음</span></span>
         </div>
@@ -44,12 +44,13 @@
           <button id="go" class="world-chip primary-action" hidden><span id="actionLabel"></span><kbd id="actionKey" aria-hidden="true">E</kbd></button>
         </div>
 
-        <section id="chat" class="glass" hidden>
+        <section id="chat" class="glass" aria-labelledby="chat-title" hidden>
           <header>
-            <h2>대화</h2>
+            <h2 id="chat-title">대화</h2>
             <button id="chatClose" aria-label="대화 닫기">×</button>
           </header>
-          <div id="log" aria-live="polite"></div>
+          <div id="log" role="log" aria-label="대화 기록" tabindex="0"></div>
+          <p id="chatStatus" role="status"></p>
           <form id="chatForm">
             <input id="chatInput" maxlength="140" aria-label="메시지" placeholder="메시지 쓰기" />
             <button class="hudbtn green">보내기</button>
@@ -84,11 +85,11 @@
             <button type="button" class="hudbtn" id="arrival-new">새 마을 만들기</button>
             <div id="arrival-invite">
               <label for="arrival-code">초대 링크 또는 마을 코드</label>
-              <div class="invite-entry"><input id="arrival-code" autocomplete="off" autocapitalize="none" />
+              <div class="invite-entry"><input id="arrival-code" autocomplete="off" autocapitalize="none" aria-describedby="arrival-status" />
                 <button class="hudbtn" id="arrival-join">참가</button></div>
             </div>
-            <button type="button" class="textbtn" id="arrival-back">← 이전</button>
             <p role="status" id="arrival-status"></p>
+            <button type="button" class="textbtn" id="arrival-back">← 이전</button>
           </form>
         </div>
       </dialog>
