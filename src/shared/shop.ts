@@ -41,8 +41,29 @@ const GEAR_ITEMS: readonly ShopItem[] = [
   },
 ];
 
+const RESOURCE_TOOLS: readonly ShopItem[] = [
+  {
+    id: 'axe',
+    tool: 'axe',
+    name: '도끼',
+    price: 4,
+    qty: 1,
+    pocket: 'axes',
+    note: '다 자란 나무에서 목재를 얻어요. 나무는 남아요.',
+  },
+  {
+    id: 'pickaxe',
+    tool: 'pickaxe',
+    name: '곡괭이',
+    price: 4,
+    qty: 1,
+    pocket: 'pickaxes',
+    note: '풀밭의 바위에서 돌을 캐요.',
+  },
+];
+
 export function shopItems(gearMode: boolean): readonly ShopItem[] {
-  return gearMode ? [...GEAR_ITEMS, ...SHOP_ITEMS] : SHOP_ITEMS;
+  return gearMode ? [...GEAR_ITEMS, ...SHOP_ITEMS, ...RESOURCE_TOOLS] : [...SHOP_ITEMS, ...RESOURCE_TOOLS];
 }
 
 export const POCKET_MAX = 99;
@@ -67,13 +88,13 @@ export function buyItem(
   gearMode = false,
 ): { ok: true; item: ShopItem } | { ok: false; message: string } {
   const item = shopItems(gearMode).find((x) => x.id === id);
-  if (!item) return { ok: false, message: '상점에 없는 물건이야.' };
+  if (!item) return { ok: false, message: '상점에 없는 물건이에요.' };
   if (item.tool && item.pocket !== 'pot' && who.pocket[item.pocket] > 0)
-    return { ok: false, message: '이미 가방에 있어.' };
-  if (item.pocket === 'pot' && (who.bought || who.potted)) return { ok: false, message: '이미 화분을 갖고 있어.' };
+    return { ok: false, message: '이미 가방에 있어요.' };
+  if (item.pocket === 'pot' && (who.bought || who.potted)) return { ok: false, message: '이미 화분을 갖고 있어요.' };
   if (item.pocket !== 'pot' && who.pocket[item.pocket] + item.qty > POCKET_MAX)
-    return { ok: false, message: '가방에 더 넣을 자리가 없어.' };
-  if (who.coins < item.price) return { ok: false, message: `${item.price}코인이 있어야 살 수 있어.` };
+    return { ok: false, message: '가방에 더 넣을 자리가 없어요.' };
+  if (who.coins < item.price) return { ok: false, message: `${item.price}코인이 있어야 살 수 있어요.` };
   who.coins -= item.price;
   if (item.pocket === 'pot') who.bought = true;
   else who.pocket[item.pocket] += item.qty;

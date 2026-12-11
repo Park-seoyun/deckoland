@@ -221,7 +221,7 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   expect((await fetch(`${origin}/village?room=${code}`)).status).toBe(426);
 
   const notCreated = connect(code, '첫 주민', null);
-  expect((await notCreated.get<{ message: string }>('error')).message).toContain('아직 열린 마을이 아니야');
+  expect((await notCreated.get<{ message: string }>('error')).message).toContain('아직 열리지 않은 마을이에요');
   const a = connect(code, '덱코', null, undefined, true, '봄 강변');
   const A: Welcome = await a.get('welcome');
   expect(A.slot).toBe(0);
@@ -749,7 +749,7 @@ test.skipIf(!!supplied)(
     const created = await connect(randomUUID().replaceAll('-', ''), '새 섬 주민', null, undefined, true).get<Welcome>(
       'welcome',
     );
-    expect(created.map).toMatchObject({ version: 2, grove: 'coastal-palms' });
+    expect(created.map).toMatchObject({ version: 3 });
     expect(created.self.pocket).toMatchObject({ seeds: 12, benches: 0, rods: 0 });
   },
   60_000,
@@ -850,3 +850,44 @@ test.skipIf(!!supplied)(
     expect(sameResident.self.coins).toBe(old.self.coins);
   },
 );
+
+test('gathering tools and stone stock remain private and persist with the shared rock cooldown', async () => {
+  await start();
+  const room = randomUUID().replaceAll('-', '');
+  const a = connect(room, '목수', null, undefined, true);
+  const initial = await a.get<Welcome>('welcome');
+  const b = connect(room, '돌 줍는 덱코', null);
+  const guest = await b.get<Welcome>('welcome');
+  const { garden } = loadLayout(initial.map);
+  const index = [...garden.rockCells][0]!;
+  const rock = cellCenter(index);
+  a.move(rock.x, rock.y);
+  expect((await a.action('no-pickaxe', 'tend', { op: 'chip-rock', index })).ok).toBe(false);
+  const shop = villageMap.places.shop!;
+  for (const user of [a, b]) {
+    user.move(shop.x, shop.y);
+    expect((await user.action('buy-pickaxe', 'buy', { op: 'pickaxe' })).ok).toBe(true);
+    user.move(rock.x, rock.y);
+  }
+  expect((await a.action('mine-first', 'tend', { op: 'chip-rock', index })).self.pocket.stone).toBe(2);
+  const duplicate = await a.action('mine-first', 'tend', { op: 'chip-rock', index });
+  expect(duplicate.self.pocket.stone).toBe(2);
+  expect((await b.action('same-rock', 'tend', { op: 'chip-rock', index })).self.pocket.stone).toBe(0);
+  const aClose = closed(a.ws);
+  a.ws.close();
+  await aClose;
+  const bClose = closed(b.ws);
+  b.ws.close();
+  await bClose;
+  if (!supplied) {
+    await stop();
+    await start(false);
+  }
+  const aAgain = await connect(room, '목수', initial.token).get<Welcome>('welcome');
+  const bAgain = await connect(room, '돌 줍는 덱코', guest.token).get<Welcome>('welcome');
+  expect(aAgain.self.pocket).toMatchObject({ pickaxes: 1, stone: 2 });
+  expect(bAgain.self.pocket).toMatchObject({ pickaxes: 1, stone: 0 });
+  expect(aAgain.world.ground.gathered?.[index]).toBeGreaterThan(0);
+  expect(aAgain.world.ground.gathered).toEqual(bAgain.world.ground.gathered!);
+  expect(aAgain.world.ground.cells[index]).toBeUndefined();
+}, 20_000);
