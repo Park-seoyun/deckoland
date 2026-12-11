@@ -139,6 +139,8 @@ jobs:
           package-manager-cache: false
       - run: bun install --frozen-lockfile
         if: steps.revision.outputs.current == 'true'
+      - run: bun scripts/release-version.ts
+        if: steps.revision.outputs.current == 'true'
       - name: Bundle the selected iPhone build
         if: steps.revision.outputs.current == 'true'
         env:
