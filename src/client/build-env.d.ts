@@ -48,6 +48,7 @@ interface DeckoTestSnapshot {
   pet: boolean;
   xp: number;
   inHut: { status: 'play' | 'caught' | 'escaped'; acorns: number; cell: number } | null;
+  inClimb: { status: 'play' | 'done'; y: number; rest: number; vine: boolean } | null;
   friends: { id: string; slot: number; x: number; y: number; mode: string; visible: boolean }[];
   peers: Pick<
     import('../shared/protocol').Presence,
@@ -67,6 +68,8 @@ interface DeckoTestHandle {
   act(key?: string | null): void;
   /** The live snake-hut run, for tests that need to set up a chase. */
   hut(): import('../shared/hut').HutRun | null;
+  /** The live acorn-tree climb, for tests that need to place the Decko. */
+  climb(): import('../shared/climb').ClimbRun | null;
   sync(): void;
   /** Loaded source image sizes; a failed load shows up as Phaser's 64x64 placeholder. */
   imageSizes(): Record<string, { w: number; h: number }>;
