@@ -1,5 +1,5 @@
 // The acorn tree climb, seen from the side: bark behind, mushroom shelves, vines and rest branches.
-import { CLIMB_WIDTH, type ClimbRun, type Ledge, type Vine } from '../../shared/climb';
+import { CLIMB_WIDTH, type ClimbRun, crumbleState, type Ledge, type Vine } from '../../shared/climb';
 import { acorn, paintSquirrel } from './squirrel-art';
 
 /** Another resident on the same tree in a shared village: drawn see-through, never in the way. */
@@ -123,7 +123,19 @@ export class ClimbView {
 
     for (const v of course.vines) if (visible(v.to) || visible(v.from)) vine(g, v, X, Y, s, t, reducedMotion);
     course.ledges.forEach((l, i) => {
-      if (l.y > 0 && visible(l.y)) ledge(g, l, i, X, Y, s, course.rests.indexOf(l.y));
+      if (!(l.y > 0 && visible(l.y))) return;
+      if (!l.crumble) {
+        ledge(g, l, i, X, Y, s, course.rests.indexOf(l.y));
+        return;
+      }
+      // A cracked shelf shakes before it gives way and shows only as a faint outline while gone.
+      const state = crumbleState(run, i);
+      g.save();
+      if (state < 0) g.globalAlpha = 0.16;
+      else if (state > 0 && !reducedMotion) g.translate(Math.sin(t * 48) * s * 0.05 * state, state * s * 0.04);
+      ledge(g, l, i, X, Y, s, -1);
+      cracks(g, l, X, Y, s);
+      g.restore();
     });
 
     // The golden acorn on the crown.
@@ -181,6 +193,24 @@ export class ClimbView {
     if (run.status === 'done')
       acorn(g, dx, dy - sprite * 0.72 - (reducedMotion ? 0 : Math.abs(Math.sin(t * 6)) * s * 0.1), s * 0.5, true);
   }
+}
+
+/** Pale cracks across a shelf that will give way. */
+function cracks(g: CanvasRenderingContext2D, l: Ledge, X: (x: number) => number, Y: (y: number) => number, s: number) {
+  const top = Y(l.y);
+  g.strokeStyle = 'rgba(70, 35, 12, 0.75)';
+  g.lineWidth = Math.max(1, s * 0.045);
+  g.lineCap = 'round';
+  g.beginPath();
+  const mid = X(l.x + l.w / 2);
+  g.moveTo(mid - s * 0.05, top);
+  g.lineTo(mid + s * 0.06, top + s * 0.14);
+  g.lineTo(mid - s * 0.04, top + s * 0.3);
+  g.moveTo(mid + s * 0.06, top + s * 0.14);
+  g.lineTo(mid + s * 0.22, top + s * 0.2);
+  g.moveTo(X(l.x) + s * 0.12, top + s * 0.04);
+  g.lineTo(X(l.x) + s * 0.2, top + s * 0.18);
+  g.stroke();
 }
 
 function ledge(

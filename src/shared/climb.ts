@@ -27,6 +27,9 @@ const CLIMB_SPEED = 3.8;
 const COYOTE = 0.09;
 const BUFFER = 0.12;
 const STEP = 1 / 120;
+/** A cracked shelf gives way this long after the Decko stands on it, and grows back after GONE. */
+export const CRUMBLE_DELAY = 0.6;
+export const CRUMBLE_GONE = 2.6;
 
 export interface Ledge {
   x: number;
@@ -34,6 +37,8 @@ export interface Ledge {
   w: number;
   /** A rest spans the whole tree, so a fall from higher up stops there. */
   rest?: boolean;
+  /** A cracked shelf: it gives way shortly after it is stood on, then grows back. */
+  crumble?: boolean;
 }
 export interface Vine {
   x: number;
@@ -60,6 +65,7 @@ const L = (x: number, y: number, w: number): Ledge => {
   const narrow = Math.max(0.6, w * NARROW);
   return { x: x + (w - narrow) / 2, y, w: narrow };
 };
+const C = (x: number, y: number, w: number): Ledge => ({ ...L(x, y, w), crumble: true });
 const rest = (y: number): Ledge => ({ x: 0, y, w: CLIMB_WIDTH, rest: true });
 
 /** Two long stretches between the ground, a single rest branch halfway and the crown. */
@@ -97,36 +103,36 @@ function buildCourse(): { course: ClimbCourse; route: RouteStep[] } {
 
   // Stretch 2: narrower shelves and a vine-to-vine swing.
   ledge(L(11.6, 26.2, 1.6));
-  ledge(L(8.6, 27.8, 1.3));
+  ledge(C(8.6, 27.8, 1.3));
   ledge(L(5.8, 29.4, 1.2));
-  ledge(L(2.6, 30.9, 1.3));
+  ledge(C(2.6, 30.9, 1.3));
   ledge(L(0, 32.6, 1.3));
   vine({ x: 2.9, from: 32.2, to: 36 });
   vine({ x: 5.8, from: 35.4, to: 39.4 });
   ledge(L(5, 39.4, 1.6));
   ledge(rest(40.6));
   ledge(L(11.7, 42, 1.2));
-  ledge(L(12.9, 43.7, 1.1));
-  ledge(L(10, 45.2, 1.1));
+  ledge(C(12.9, 43.7, 1.1));
+  ledge(C(10, 45.2, 1.1));
   ledge(L(6.9, 46.6, 1.1));
   vine({ x: 4.6, from: 46, to: 50.4 });
   ledge(L(3.9, 50.4, 1.4));
-  ledge(L(2.2, 52.1, 1.1));
+  ledge(C(2.2, 52.1, 1.1));
 
   // Stretch 3: thin twigs, two vines in a row and a last long reach to the crown.
   ledge(L(0.6, 53.7, 1.1));
-  ledge(L(3.6, 55.3, 1));
+  ledge(C(3.6, 55.3, 1));
   ledge(L(6.6, 56.8, 1));
   vine({ x: 9.4, from: 56.4, to: 60.2 });
   vine({ x: 12.3, from: 59.6, to: 63.6 });
   ledge(L(11.4, 63.6, 1.4));
-  ledge(L(8.5, 65.1, 1));
-  ledge(L(5.6, 66.6, 0.9));
-  ledge(L(2.6, 68.1, 0.9));
+  ledge(C(8.5, 65.1, 1));
+  ledge(C(5.6, 66.6, 0.9));
+  ledge(C(2.6, 68.1, 0.9));
   ledge(L(0, 69.7, 1));
   vine({ x: 2.8, from: 69.2, to: 73.4 });
   ledge(L(3.6, 74.6, 1));
-  ledge(L(6.4, 76, 1));
+  ledge(C(6.4, 76, 1));
   ledge(L(9.2, 77.5, 1.4));
   ledge({ x: 5.4, y: 79.2, w: 3.2 });
 
@@ -179,6 +185,8 @@ export interface ClimbRun {
   landed: number;
   fell: number;
   elapsed: number;
+  /** Per ledge: the run time a cracked shelf was first stood on (NaN while it is whole). */
+  cracked: number[];
   status: 'play' | 'done';
   /** Leftover time below one physics step. */
   carry: number;
@@ -204,12 +212,21 @@ export function createClimbRun(course: ClimbCourse = CLIMB_COURSE): ClimbRun {
     landed: 9,
     fell: 0,
     elapsed: 0,
+    cracked: course.ledges.map(() => Number.NaN),
     status: 'play',
     carry: 0,
   };
 }
 
 const over = (l: Ledge, x: number) => x + HALF > l.x && x - HALF < l.x + l.w;
+
+/** 0 while a cracked shelf is whole or regrown, rising to 1 as it gives way; -1 while it is gone. */
+export function crumbleState(run: ClimbRun, i: number): number {
+  const since = run.elapsed - run.cracked[i]!;
+  if (!(since >= 0)) return 0;
+  if (since < CRUMBLE_DELAY) return since / CRUMBLE_DELAY;
+  return -1;
+}
 
 /** Advances the run with fixed physics steps so the result does not depend on the frame rate. */
 export function stepClimb(run: ClimbRun, input: ClimbInput, dt: number): void {
@@ -232,6 +249,9 @@ function tick(run: ClimbRun, input: ClimbInput): void {
   const { course } = run;
   run.elapsed += STEP;
   run.landed += STEP;
+  // Cracked shelves grow back after a while.
+  for (let i = 0; i < run.cracked.length; i++)
+    if (run.elapsed - run.cracked[i]! >= CRUMBLE_DELAY + CRUMBLE_GONE) run.cracked[i] = Number.NaN;
   run.buffered = Math.max(0, run.buffered - STEP);
   const dir = Math.abs(input.x) > 0.3 ? Math.sign(input.x) : 0;
   const climb = Math.abs(input.y) > 0.3 ? Math.sign(input.y) : 0;
@@ -291,7 +311,9 @@ function tick(run: ClimbRun, input: ClimbInput): void {
   run.vx += Math.sign(dv) * Math.min(Math.abs(dv), accel * STEP);
   if (run.ground >= 0) {
     run.air = 0;
-    if (!over(course.ledges[run.ground]!, run.x)) {
+    const under = course.ledges[run.ground]!;
+    if (under.crumble && Number.isNaN(run.cracked[run.ground]!)) run.cracked[run.ground] = run.elapsed;
+    if (crumbleState(run, run.ground) < 0 || !over(under, run.x)) {
       run.ground = -1;
       run.fell = run.y;
     }
@@ -321,7 +343,14 @@ function tick(run: ClimbRun, input: ClimbInput): void {
     // One-way ledges: only a falling Decko whose feet cross the top lands.
     let hit = -1;
     course.ledges.forEach((l, i) => {
-      if (before >= l.y - 0.001 && run.y <= l.y && over(l, run.x) && (hit < 0 || l.y > course.ledges[hit]!.y)) hit = i;
+      if (
+        before >= l.y - 0.001 &&
+        run.y <= l.y &&
+        over(l, run.x) &&
+        crumbleState(run, i) >= 0 &&
+        (hit < 0 || l.y > course.ledges[hit]!.y)
+      )
+        hit = i;
     });
     if (hit >= 0) land(run, hit);
   }

@@ -133,6 +133,16 @@ test('a fall lands on the rest branch, and Esc comes back down with nothing gain
   await page.keyboard.down('Space');
   await expect.poll(async () => (await climbState(page))!.y).toBeGreaterThan(rest + 0.5);
   await page.keyboard.up('Space');
+  // Above the rest a cracked shelf gives way under a Decko that waits on it, back onto the rest.
+  await page.evaluate(() => {
+    const run = window.deckoTest.climb()!;
+    const i = run.course.ledges.findIndex((l) => l.crumble && l.y > run.course.rests[0]!);
+    const l = run.course.ledges[i]!;
+    Object.assign(run, { x: l.x + l.w / 2, y: l.y, vx: 0, vy: 0, ground: i, vine: -1, fell: l.y });
+  });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: info.outputPath('climb-crumble.png') });
+  await expect.poll(async () => (await climbState(page))!.y).toBe(rest);
   await page.keyboard.press('Escape');
   await expect(page.locator('#climb')).toBeHidden();
   await expect(page.locator('#note')).toHaveText('나무에서 내려왔어요. 다람이가 기다리고 있어요.');

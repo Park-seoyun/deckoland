@@ -4,7 +4,10 @@ import {
   CLIMB_ROUTE,
   type ClimbInput,
   type ClimbRun,
+  CRUMBLE_DELAY,
+  CRUMBLE_GONE,
   createClimbRun,
+  crumbleState,
   placeClimber,
   stepClimb,
 } from '../../src/shared/climb';
@@ -230,5 +233,25 @@ describe('acorn tree climb', () => {
     }
     expect(Math.abs(a.x - b.x)).toBeLessThan(0.05);
     expect(Math.abs(a.y - b.y)).toBeLessThan(0.05);
+  });
+
+  test('a cracked shelf gives way soon after it is stood on, and grows back', () => {
+    const i = CLIMB_COURSE.ledges.findIndex((l) => l.crumble);
+    expect(i).toBeGreaterThan(0);
+    const run = createClimbRun();
+    placeClimber(run, i);
+    hold(run, idle, CRUMBLE_DELAY * 0.5);
+    expect(run.ground).toBe(i);
+    expect(crumbleState(run, i)).toBeGreaterThan(0);
+    hold(run, idle, CRUMBLE_DELAY * 0.6);
+    expect(run.ground).not.toBe(i);
+    expect(crumbleState(run, i)).toBe(-1);
+    hold(run, idle, CRUMBLE_GONE + 0.1);
+    expect(crumbleState(run, i)).toBe(0);
+    // Jumping on at once still works: a quick climber never waits for a shelf to fall.
+    const quick = createClimbRun();
+    placeClimber(quick, i);
+    const next = CLIMB_ROUTE.findIndex((s) => 'ledge' in s && s.ledge === i);
+    expect(reach(i, CLIMB_ROUTE[next + 1]!)).toBe(true);
   });
 });

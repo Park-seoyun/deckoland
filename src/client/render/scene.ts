@@ -250,7 +250,7 @@ export class VillageScene extends Phaser.Scene {
       if (talk) {
         document.getElementById('squirrelLine')!.textContent = {
           ask: '꼭대기에 황금 도토리가 있어!\n올라가 볼래?',
-          rules: `↑ 점프, 덩굴 앞에선 ↑로 타기.\n쉼터 가지는 중간에 하나뿐이야.\n꼭대기에 닿으면 ${CLIMB_REWARD}코인!`,
+          rules: `↑ 점프, 덩굴 앞에선 ↑로 타기.\n금 간 버섯은 밟으면 곧 무너져.\n꼭대기에 닿으면 ${CLIMB_REWARD}코인!`,
           solo: '나무 오르기는 혼자 마을에서만 돼!',
         }[talk];
         document.getElementById('climbStart')!.hidden = talk === 'solo';
