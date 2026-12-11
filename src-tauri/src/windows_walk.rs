@@ -363,15 +363,8 @@ pub async fn start_walk(window: WebviewWindow, app: AppHandle, pet: Pet) -> Resu
     {
         return Err(fail());
     }
-    if !confirm(
-        &window,
-        "덱코랜드 · 바탕 화면 산책",
-        "산책 중에만 이 PC의 바탕 화면 아이콘과 열린 창 이름을 읽어요. 정보는 이 기기를 벗어나지 않으며, 앱은 별도로 확인한 뒤에만 열어요. 산책을 시작할까요?",
-    )
-    .await?
-    {
-        return Err("산책을 시작하지 않았어요.".into());
-    }
+    // Dragging the Decko out of the house is the explicit request to walk, so there is no extra prompt.
+    // Opening an app it finds still asks first (see `open_item`).
     let state = app.state::<WalkState>();
     let id = state.sequence.fetch_add(1, Ordering::Relaxed) + 1;
     {

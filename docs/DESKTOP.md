@@ -30,8 +30,9 @@ bunx --package @tauri-apps/cli@2.12.2 tauri build --target x86_64-pc-windows-msv
 
 ## Windows: compact house and desktop walk
 
-On Windows the app opens a smaller, house-first window. **바탕 화면 산책**
-asks permission for each session. In that session Windows UI Automation reads
+On Windows the app opens a smaller, house-first window. Dragging the sitting
+Decko out of the window starts a **바탕 화면 산책** without a prompt; opening an
+app it finds still asks first. During the walk Windows UI Automation reads
 visible icon names/positions, top-level window titles/positions, and the taskbar
 so Decko can stroll and perch. No screenshots, keyboard polling, process-memory
 writes, uploads, local files or startup scan. The native tray or double-clicking
