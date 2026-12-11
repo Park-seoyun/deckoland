@@ -3284,3 +3284,71 @@ html.dark .title-screen {
 html.dark #weather {
   filter: brightness(0.4);
 }
+
+/* Windows app: no system title bar. The page draws its own, like the Decko app. */
+.app-titlebar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 1px 0 var(--line);
+  user-select: none;
+}
+.app-titlebar[hidden] {
+  display: none;
+}
+.tb-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 12px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.tb-brand svg,
+.tb-brand img {
+  width: 20px;
+  height: 15px;
+  pointer-events: none;
+}
+.tb-controls {
+  display: flex;
+  height: 100%;
+}
+.tb-controls button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+}
+.tb-controls button:hover {
+  background: var(--recess);
+}
+.tb-controls .tb-close:hover {
+  background: #e5484d;
+  color: #fff;
+}
+.tb-controls svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+html.frameless #stage {
+  position: fixed;
+  inset: 34px 0 0;
+  height: auto;
+}

@@ -1,8 +1,8 @@
 {
   "identifier": "windows-walk-main",
-  "description": "Allow only the packaged Windows house to start a desktop walk and check or apply updates",
+  "description": "Allow only the packaged Windows house to start a desktop walk check or apply updates, and control its own title bar",
   "platforms": ["windows"],
   "local": true,
   "windows": ["main"],
-  "permissions": ["allow-start-walk", "allow-update-check", "allow-update-apply"]
+  "permissions": ["allow-start-walk", "allow-update-check", "allow-update-apply", "allow-control-main-window"]
 }

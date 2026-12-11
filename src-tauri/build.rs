@@ -9,6 +9,7 @@ fn main() {
             "open_item",
             "update_check",
             "update_apply",
+            "control_main_window",
         ]),
     ))
     .expect("Deckoland build permissions");

@@ -27,6 +27,37 @@ fn window_origin(url: &Url) -> bool {
         )
 }
 
+#[cfg(windows)]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum MainWindowAction {
+    Drag,
+    Minimize,
+    Close,
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn control_main_window(
+    window: tauri::WebviewWindow,
+    action: MainWindowAction,
+) -> Result<(), String> {
+    // The caller has no target label parameter; only the local packaged main webview may invoke.
+    if window.label() != "main"
+        || !window
+            .url()
+            .is_ok_and(|url| window_origin(&url) && matches!(url.path(), "/" | "/index.html"))
+    {
+        return Err("Only the packaged main window may use its title bar".into());
+    }
+    match action {
+        MainWindowAction::Drag => window.start_dragging(),
+        MainWindowAction::Minimize => window.minimize(),
+        MainWindowAction::Close => window.close(),
+    }
+    .map_err(|e| e.to_string())
+}
+
 fn open_online() {
     // The application never navigates a webview to an external page, and no JS
     // command or opener permission is registered. Only this fixed URL can leave.
@@ -42,16 +73,23 @@ fn game_window(app: &AppHandle) -> tauri::Result<()> {
         return window.set_focus();
     }
     #[cfg(target_os = "windows")]
-    let (width, height, min_width, min_height) = (400.0, 640.0, 400.0, 640.0);
+    let (width, height, min_width, min_height) = (400.0, 674.0, 400.0, 674.0);
     #[cfg(not(target_os = "windows"))]
     let (width, height, min_width, min_height) = (1280.0, 800.0, 700.0, 480.0);
+    let title = if cfg!(windows) {
+        "Deckoland"
+    } else {
+        "덱코랜드"
+    };
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("덱코랜드")
+        .title(title)
         .inner_size(width, height)
         .min_inner_size(min_width, min_height)
         // 채팅창만 한 작은 앱 창: Windows 에서는 크기를 고정한다.
         .resizable(cfg!(not(target_os = "windows")))
         .maximizable(cfg!(not(target_os = "windows")))
+        // Windows: the page draws its own title bar (logo, name, minimize, close) like the Decko app.
+        .decorations(cfg!(not(target_os = "windows")))
         .center()
         .on_navigation(|url| {
             if url.as_str() == ONLINE {
@@ -103,10 +141,16 @@ fn main() {
         windows_walk::open_item,
         updates::update_check,
         updates::update_apply,
+        control_main_window,
     ]);
     let app = builder
         .menu(|app| {
-            let menu = SubmenuBuilder::new(app, "덱코랜드")
+            let (title, quit) = if cfg!(windows) {
+                ("Deckoland", "Deckoland 종료")
+            } else {
+                ("덱코랜드", "덱코랜드 종료")
+            };
+            let menu = SubmenuBuilder::new(app, title)
                 .text("open-game", "혼자 마을")
                 .text("open-online", "온라인 마을 · 브라우저")
                 .text("open-pet", "작은 덱코 띄우기")
@@ -114,7 +158,7 @@ fn main() {
                 .text("roam-pause", "덱코 산책 잠시 멈추기")
                 .text("roam-stop", "산책하는 덱코 닫기")
                 .separator()
-                .quit_with_text("덱코랜드 종료")
+                .quit_with_text(quit)
                 .build()?;
             MenuBuilder::new(app).item(&menu).build()
         })

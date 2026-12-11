@@ -16,6 +16,14 @@ export const DESKTOP_WALK = DESKTOP && /^Win/i.test(navigator.platform);
 /** Keep the complete offline game in the existing non-Windows bundle. */
 export const APP_MODE = !__IOS_SOLO__ && (DESKTOP_WALK || new URLSearchParams(location.search).has('app'));
 
+/** The Windows app has no system title bar; the page draws its own and asks the shell to minimize or close. */
+export const FRAMELESS = DESKTOP_WALK;
+
+export function controlMainWindow(action: 'drag' | 'minimize' | 'close'): void {
+  if (!FRAMELESS) return;
+  void tauri?.invoke('control_main_window', { action }).catch(() => {});
+}
+
 /** A cropped picture of the player's Decko, exactly as dressed in the game, for the desktop overlay. */
 export function petImage(painter: PropsPainter, kind: string, accessory: string, color: string): string {
   const canvas = document.createElement('canvas');
