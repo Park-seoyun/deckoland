@@ -2321,6 +2321,11 @@ html.app #title-worlds {
   background: var(--paper);
   color: #59432e;
 }
+/* Keep the compact hint borderless until it receives keyboard focus. */
+html.app .title-tap:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+}
 .title-screen {
   cursor: pointer;
 }
@@ -2882,7 +2887,26 @@ html.app #stage:not(.app-excursion):not(:has(#focusRoom:not([hidden]))) .hud {
   stroke-linecap: round;
 }
 #appSettingsPanel {
-  padding: 10px 14px;
+  padding: 10px 14px 4px;
+}
+/* Keep world management in the house settings, not the main action area. */
+html.app :is(#app-village, #arrival-advanced) {
+  display: none;
+}
+.app-setting-link {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 750;
+  text-align: start;
+  cursor: pointer;
 }
 .app-setting {
   display: flex;

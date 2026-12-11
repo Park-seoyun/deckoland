@@ -95,6 +95,7 @@ test('the title always offers the world and invitation list before first-time se
 test('the optional first-run settings keep the land preset and custom village name', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?test&title');
+  await expect(page.locator('#title-start')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('#arrival-name')).toBeFocused();
   await page.getByRole('button', { name: '마을 자세히 설정' }).click();
@@ -119,18 +120,27 @@ test('the compact app preview opens and resumes directly inside the house', asyn
   await page.setViewportSize({ width: 400, height: 640 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?test&title&app');
-  await page.locator('#title-start').click();
+  const start = page.locator('#title-start');
+  await expect(start).toBeFocused();
+  await expect(start).toHaveCSS('outline-style', 'solid');
+  await start.click();
   await page.locator('#arrival-name').fill('새싹');
   await page.locator('#world-submit').click();
   await expect(page.locator('#focusRoom')).toBeVisible();
-  await expect(page.locator('#focus')).toHaveText('바탕 화면 산책');
+  await expect(page.locator('#focus')).toHaveText('산책가기');
   await expect(page.locator('#title')).toBeHidden();
   await page.reload();
   await page.locator('#title-start').click();
   await expect(page.locator('#focusRoom')).toBeVisible();
-  await page.getByRole('button', { name: '마을 둘러보기' }).click();
-  await expect(page.locator('#focusRoom')).toBeHidden();
-  await expect(page.locator('#menuToggle')).toBeVisible();
+  // The house stays uncluttered, but the gear can still switch saved worlds.
+  await expect(page.getByRole('button', { name: '마을 둘러보기' })).toBeHidden();
+  await page.getByRole('button', { name: '설정', exact: true }).click();
+  await page.getByRole('button', { name: '내 월드', exact: true }).click();
+  await expect(page.locator('#appSettingsPanel')).toBeHidden();
+  const saved = page.locator('#worlds-solo .world-row');
+  await expect(saved).toBeFocused();
+  await saved.click();
+  await expect(page.locator('#focusRoom')).toBeVisible();
 });
 
 test('앱 창의 타이틀에는 월드 목록 버튼이 없다', async ({ page }) => {

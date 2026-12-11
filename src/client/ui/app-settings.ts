@@ -1,4 +1,4 @@
-// The small settings tab of the app window: for now just night mode, which dims the intro and the house.
+// The compact house settings: night mode and a way to manage saved worlds.
 import type { Game } from '../app';
 import { buttonEl, el, inputEl } from './dom';
 
@@ -20,6 +20,7 @@ export function mountAppSettings(game: Game): void {
     button.setAttribute('aria-expanded', String(on));
   };
   button.onclick = () => open(panel.hidden !== false);
+  buttonEl('appWorlds').addEventListener('click', () => open(false));
   dark.onchange = () => {
     document.documentElement.classList.toggle('dark', dark.checked);
     localStorage.setItem(KEY, dark.checked ? '1' : '0');
@@ -32,7 +33,7 @@ export function mountAppSettings(game: Game): void {
   });
   // Only the house screen has a settings tab.
   setInterval(() => {
-    const show = Boolean(game.indoors) && !game.modal;
+    const show = Boolean(game.indoors) && !game.modal && !game.arriving;
     if (box.hidden === show) box.hidden = !show;
     if (!show && !panel.hidden) open(false);
   }, 200);
