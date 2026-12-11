@@ -1,3 +1,4 @@
+@import "./styles/mobile-controls.css";
 /* Entry stylesheet: one file per area, imported in cascade order. Add new rules to the area they belong to,
    or a new file here, instead of the end of one shared file. */
 @import "./styles/base.css";
