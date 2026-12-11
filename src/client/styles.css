@@ -62,7 +62,10 @@ button:disabled {
 [hidden] {
   display: none !important;
 }
-:root:has(#loading:not([hidden]), #crossing:not([hidden])) {
+:root:has(#loading:not([hidden])) {
+  background: #cfe2f0;
+}
+:root:has(#crossing:not([hidden])) {
   background: var(--splash-sea);
 }
 #stage {
@@ -132,6 +135,34 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 /* One small, readable interlude. No progress number without measurable progress. */
+.boot-wait {
+  position: absolute;
+  z-index: 7;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  padding: var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left);
+  background: #cfe2f0;
+  color: var(--ink);
+  text-align: center;
+  visibility: hidden;
+  /* Fast boots skip the fallback entirely; no extra wait or entrance animation. */
+  animation: boot-wait 1ms step-end 500ms forwards;
+}
+.boot-wait b {
+  font-size: clamp(24px, 6vmin, 38px);
+  font-weight: 850;
+}
+.boot-wait p {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+@keyframes boot-wait {
+  to {
+    visibility: visible;
+  }
+}
 .crossing {
   position: absolute;
   z-index: 7;
@@ -2151,6 +2182,7 @@ input[type="checkbox"] {
   pointer-events: none;
 }
 .title-side {
+  container-type: inline-size;
   position: relative;
   z-index: 2;
   display: grid;
@@ -2160,7 +2192,8 @@ input[type="checkbox"] {
 .title-side h1 {
   display: flex;
   margin: 0;
-  font-size: clamp(34px, min(6.1vw, 15vh), 110px);
+  /* Constrain the wordmark to its actual column after asymmetric phone insets. */
+  font-size: clamp(18px, min(6.1vw, 15vh, 13cqw), 110px);
   font-weight: 900;
   letter-spacing: -0.02em;
   line-height: 1.05;
@@ -2218,6 +2251,7 @@ input[type="checkbox"] {
 }
 @media (max-aspect-ratio: 1 / 1) {
   .title-screen {
+    container-type: inline-size;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     align-content: center;
@@ -2230,7 +2264,7 @@ input[type="checkbox"] {
   .title-side h1 {
     grid-row: 1;
     justify-self: center;
-    font-size: clamp(28px, 10.6vw, 80px);
+    font-size: clamp(18px, min(10.6vw, 13cqw), 80px);
   }
   .title-house {
     grid-row: 2;
