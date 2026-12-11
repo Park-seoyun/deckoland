@@ -308,9 +308,12 @@ export function applyAction(
     effect = fx;
   };
 
-  if (user.player.autoWorking && !['auto-work-stop', 'focus-stop', 'walk-start', 'walk-end'].includes(m.action)) {
+  if (
+    user.player.autoWorking &&
+    !['auto-work-stop', 'focus-stop', 'walk-start', 'walk-end', 'rename'].includes(m.action)
+  ) {
     message = '밖으로 나간 뒤 할 수 있어요.';
-  } else if (busy && m.action !== 'focus-stop') {
+  } else if (busy && m.action !== 'focus-stop' && m.action !== 'rename') {
     message = '밖으로 나간 뒤 할 수 있어요.';
   } else {
     switch (m.action) {

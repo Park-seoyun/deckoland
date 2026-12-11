@@ -65,6 +65,7 @@ interface DeckoTestHandle {
   /** Loaded source image sizes; a failed load shows up as Phaser's 64x64 placeholder. */
   imageSizes(): Record<string, { w: number; h: number }>;
   renderer(): 'webgl' | 'canvas' | 'other' | 'none';
+  houseDecko(): { x: number; y: number; held: boolean; shadow: boolean; reaction: string } | null;
   avatar(): {
     view: string;
     left: boolean;

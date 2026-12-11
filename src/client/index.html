@@ -139,7 +139,23 @@
               <button type="button" role="tab" id="tab-update" data-tab="update" aria-selected="false">업데이트 내역</button>
             </div>
             <section class="app-pane" data-pane="general" role="tabpanel">
-              <label class="app-setting"><span>다크 모드</span><input id="darkMode" type="checkbox" role="switch" /></label>
+              <div class="app-group">
+                <h3>덱코 이름</h3>
+                <p class="app-hint">집 화면과 산책할 때 보이는 이름이에요.</p>
+                <form id="appRename" class="app-rename">
+                  <div class="app-rename-row">
+                    <input id="appName" maxlength="24" autocomplete="off" placeholder="이름을 지어 주세요" aria-label="덱코 이름" />
+                    <button class="hudbtn green" type="submit">바꾸기</button>
+                  </div>
+                  <p id="appRenameStatus" class="form-status" role="status"></p>
+                </form>
+              </div>
+              <div class="app-group">
+                <label class="app-setting">
+                  <span class="app-setting-text"><b>다크 모드</b><small>화면을 어두운 색으로 바꿔요.</small></span>
+                  <input id="darkMode" type="checkbox" role="switch" />
+                </label>
+              </div>
             </section>
             <section class="app-pane" data-pane="worlds" role="tabpanel" hidden>
               <button id="appWorlds" class="app-setting-link" type="button">내 월드</button>
@@ -256,7 +272,7 @@
           </div>
 
           <div data-panel="menu" hidden>
-            <h2 id="currentWorld">마을 메뉴</h2>
+            <h2><button id="currentWorld" type="button" class="world-name" title="눌러서 마을 이름 바꾸기">마을 메뉴</button></h2>
             <div class="menu-summary"><span id="netState">혼자 월드</span><span>코인 <b id="wallet">8</b></span></div>
             <div class="menu-actions">
               <button id="villageShare" type="button">마을 공유</button>
@@ -408,7 +424,15 @@
 
           <div data-panel="settings" hidden>
             <h2>설정</h2>
-            <p><strong>키보드</strong> WASD 이동 · E 행동 · / 채팅 · Q 가방 · M 메뉴<br /><strong>게임패드</strong> 스틱 이동 · A 행동 · LB/RB 도구 · 메뉴 버튼</p>
+            <section class="set-group">
+              <h3>조작</h3>
+              <dl class="set-keys">
+                <dt>키보드</dt><dd>WASD 이동 · E 행동 · / 채팅 · Q 가방 · M 메뉴</dd>
+                <dt>게임패드</dt><dd>스틱 이동 · A 행동 · LB/RB 도구 · 메뉴 버튼</dd>
+              </dl>
+            </section>
+            <section class="set-group">
+              <h3>화면</h3>
             <div class="selection">
               <label>
                 시간
@@ -422,17 +446,19 @@
             <label id="season-setting">계절
               <select id="set-season" aria-describedby="season-hint"><option value="auto">자동 · 한국 달력</option><option value="spring">봄</option><option value="summer">여름</option><option value="autumn">가을</option><option value="winter">겨울</option></select>
             </label>
-            <p class="form-status" id="season-hint">직접 고른 계절과 날씨는 내 화면에만 보여요.</p>
-            <div class="stack">
-              <button class="hudbtn" id="sound" aria-pressed="false">소리 끔</button>
+            <p class="form-status" id="season-hint">직접 고른 시간·계절·날씨는 내 화면에만 보여요.</p>
               <label id="cameraRangeRow" hidden>야외 시야
                 <select id="cameraRange"><option value="near">가까이</option><option value="wide">넓게</option></select>
               </label>
-              <label style="display:flex;align-items:center">
+              <label class="set-check">
                 <input type="checkbox" id="lowMotion" />
-                카메라 움직임과 날씨 효과 줄이기
+                <span>움직임 줄이기<small>카메라 흔들림과 날씨 효과를 줄여요.</small></span>
               </label>
-            </div>
+            </section>
+            <section class="set-group">
+              <h3>소리</h3>
+              <button class="hudbtn" id="sound" aria-pressed="false">소리 끔</button>
+            </section>
           </div>
 
           <div data-panel="share" class="stack" hidden>

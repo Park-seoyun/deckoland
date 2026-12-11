@@ -752,7 +752,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       inputEl('profileInvite').hidden = true;
       drawPasskey();
     }
-    if (name === 'menu') el('currentWorld').textContent = game.worldTitle || '마을 메뉴';
+    if (name === 'menu') buttonEl('currentWorld').textContent = game.worldTitle || '마을 메뉴';
     if (name === 'residents') drawResidents();
     if (name === 'share') {
       inputEl('visibleInvite').hidden = true;
@@ -882,6 +882,10 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       if (drawer.open) closePanel();
     },
     profileChanged: (message, ok) => {
+      if (APP_MODE && !el('appSettingsPanel').hidden) {
+        if (ok) inputEl('appName').value = game.state.name;
+        el('appRenameStatus').textContent = message;
+      }
       if (game.modal !== 'profile') return;
       if (ok) inputEl('profileName').value = game.state.name;
       el('rename-status').textContent = message;
@@ -1038,6 +1042,47 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     game.notice('덱코와 집 외관을 꾸몄어요.');
   };
   buttonEl('myDecko').onclick = () => openPanel('profile');
+  // The village name in the menu is a button: solo villages rename in place, shared ones open the profile.
+  const worldName = buttonEl('currentWorld');
+  worldName.onclick = () => {
+    if (game.netStatus !== 'solo' || !game.soloId) {
+      openPanel('profile');
+      inputEl('profileName').focus();
+      return;
+    }
+    const soloId = game.soloId;
+    const input = document.createElement('input');
+    input.className = 'world-title-edit';
+    input.maxLength = 24;
+    input.value = game.worldTitle;
+    input.setAttribute('aria-label', '마을 이름');
+    let done = false;
+    const finish = (save: boolean): void => {
+      if (done) return;
+      done = true;
+      const value = input.value.normalize('NFC').trim();
+      if (save && value && value !== game.worldTitle) {
+        game.worldTitle = value;
+        game.library.remember({ mode: 'solo', id: soloId, title: value });
+      }
+      worldName.textContent = game.worldTitle || '마을 메뉴';
+      worldName.hidden = false;
+      input.remove();
+    };
+    input.onkeydown = (event) => {
+      if (event.isComposing) return;
+      if (event.key === 'Enter') finish(true);
+      else if (event.key === 'Escape') {
+        event.stopPropagation();
+        finish(false);
+      }
+    };
+    input.onblur = () => finish(true);
+    worldName.hidden = true;
+    worldName.after(input);
+    input.focus();
+    input.select();
+  };
   const nameInput = inputEl('profileName');
   nameInput.addEventListener('input', () => nameInput.setCustomValidity(''));
   nameInput.addEventListener('keydown', (event) => {

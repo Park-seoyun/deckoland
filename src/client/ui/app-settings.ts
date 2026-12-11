@@ -28,10 +28,33 @@ export function mountAppSettings(game: Game): void {
     for (const tab of tabs) tab.setAttribute('aria-selected', String(tab.dataset.tab === name));
     for (const pane of panel.querySelectorAll<HTMLElement>('[data-pane]')) pane.hidden = pane.dataset.pane !== name;
   };
+  const nameInput = inputEl('appName');
+  el('appRename').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = nameInput.value.normalize('NFC').trim();
+    const status = el('appRenameStatus');
+    if (!name) {
+      status.textContent = '이름을 입력해 주세요.';
+      return;
+    }
+    if (game.netStatus !== 'solo') {
+      status.textContent = game.locationAction('rename', { name })
+        ? '이름을 저장하는 중이에요.'
+        : '지금은 저장할 수 없어요. 잠시 뒤 다시 시도해 주세요.';
+      return;
+    }
+    game.state.name = name;
+    game.save();
+    status.textContent = '이름을 바꿨어요.';
+  });
   const open = (on: boolean): void => {
     panel.hidden = !on;
     button.setAttribute('aria-expanded', String(on));
-    if (on) pick('general');
+    if (on) {
+      pick('general');
+      nameInput.value = game.state.name;
+      el('appRenameStatus').textContent = '';
+    }
   };
   button.onclick = () => open(panel.hidden !== false);
   buttonEl('appSettingsClose').onclick = () => open(false);

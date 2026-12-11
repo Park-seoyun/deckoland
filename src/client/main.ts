@@ -115,6 +115,7 @@ if (!__IOS_SOLO__ && new URLSearchParams(location.search).has('test')) {
     imageSizes: () => scene?.imageSizes() ?? {},
     renderer: () => scene?.rendererName() ?? 'none',
     avatar: () => scene?.inspectPlayer() ?? null,
+    houseDecko: () => scene?.inspectHouseDecko() ?? null,
     canLayPath: (point) =>
       game.layout.garden.landAction(game.state.ground, 'path', cellAt(point), game.worldNow())?.op === 'lay',
     groundAt: (point) => game.layout.garden.groundKind(game.state.ground, cellAt(point), game.worldNow()),

@@ -87,6 +87,9 @@ export class VillageScene extends Phaser.Scene {
   /** App window: the Decko sitting at its desk can be dragged out of the window to go for a walk. */
   private houseDrag: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   private houseDecko = { x: 0, y: 0, w: 0, h: 0 };
+  private mood: { kind: 'happy' | 'dizzy'; from: number; until: number } | null = null;
+  private shake = { last: 0, dir: 0, turns: 0, at: 0 };
+  private emote!: Phaser.GameObjects.Text;
   private spring = 0;
   private springSpeed = 0;
   private pull = 0;
@@ -194,6 +197,19 @@ export class VillageScene extends Phaser.Scene {
       .lineTo(9, -5)
       .strokePath();
     this.newLetter.setVisible(false);
+    this.emote = this.add
+      .text(0, 0, '', {
+        fontFamily: 'sans-serif',
+        fontSize: '20px',
+        fontStyle: 'bold',
+        color: '#e0533a',
+        stroke: '#fff7e8',
+        strokeThickness: 4,
+      })
+      .setResolution(4)
+      .setOrigin(0.5, 1)
+      .setDepth(FOCUS_DEPTH + 4)
+      .setVisible(false);
     this.bindAvatarTouch();
     this.bindHouseDrag();
     this.game.canvas.tabIndex = 0;
@@ -279,6 +295,31 @@ export class VillageScene extends Phaser.Scene {
     });
   }
 
+  private setMood(kind: 'happy' | 'dizzy', seconds: number): void {
+    const t = this.app.t;
+    this.mood = { kind, from: t, until: t + seconds };
+  }
+
+  // Wagging the Decko side to side a few times makes it dizzy.
+  private noteShake(x: number): void {
+    const now = performance.now();
+    const sh = this.shake;
+    const step = x - sh.last;
+    sh.last = x;
+    if (Math.abs(step) < 4) return;
+    const dir = Math.sign(step);
+    if (now - sh.at > 600) sh.turns = 0;
+    if (sh.dir && dir !== sh.dir) {
+      sh.turns += 1;
+      sh.at = now;
+      if (sh.turns >= 5) {
+        sh.turns = 0;
+        this.setMood('dizzy', 2.6);
+      }
+    }
+    sh.dir = dir;
+  }
+
   private bindHouseDrag(): void {
     if (!APP_MODE) return;
     const canvas = this.game.canvas;
@@ -309,6 +350,7 @@ export class VillageScene extends Phaser.Scene {
       if (event.button || this.houseDrag || !this.app.indoors || this.app.modal || this.app.arriving) return;
       if (!onDecko(event)) return;
       this.houseDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0 };
+      this.shake = { last: event.clientX, dir: 0, turns: 0, at: performance.now() };
       canvas.setPointerCapture(event.pointerId);
       canvas.style.cursor = 'grabbing';
       event.preventDefault();
@@ -322,14 +364,19 @@ export class VillageScene extends Phaser.Scene {
       if (drag.id !== event.pointerId) return;
       drag.dx = (event.clientX - drag.x) / this.zoom;
       drag.dy = (event.clientY - drag.y) / this.zoom;
+      this.noteShake(event.clientX);
       // Pulled clear of the window: off it goes.
       if (outside(event) && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 40) finish(event, true);
     };
     const up = (event: PointerEvent) => {
       const drag = this.houseDrag;
       if (drag?.id !== event.pointerId) return;
-      const far = Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 90;
-      finish(event, far || (outside(event) && event.type === 'pointerup'));
+      const moved = Math.hypot(event.clientX - drag.x, event.clientY - drag.y);
+      const released = event.type === 'pointerup';
+      const leave = released && (moved > 90 || outside(event));
+      // A cancelled touch neither pats the Decko nor sends it out.
+      if (released && !leave && this.mood?.kind !== 'dizzy') this.setMood('happy', moved < 8 ? 1.8 : 1.1);
+      finish(event, leave);
     };
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointermove', move);
@@ -658,6 +705,20 @@ export class VillageScene extends Phaser.Scene {
     };
   }
 
+  inspectHouseDecko() {
+    const actor = this.actors.get('working');
+    if (!actor?.image.visible || !this.app.indoors) return null;
+    const { x, y, h } = this.houseDecko;
+    const canvas = this.game.canvas.getBoundingClientRect();
+    return {
+      x: canvas.left + (x - this.cam.x) * this.zoom,
+      y: canvas.top + (y - h * 0.48 - this.cam.y) * this.zoom,
+      held: this.houseDrag !== null,
+      shadow: actor.shadow.visible,
+      reaction: this.emote.visible ? this.emote.text : '',
+    };
+  }
+
   private hideActor(id: string): void {
     const a = this.actors.get(id);
     if (!a) return;
@@ -970,35 +1031,78 @@ export class VillageScene extends Phaser.Scene {
       a.hat.setVisible(false);
       a.cartBack.setVisible(false);
       a.cartFront.setVisible(false);
-      const rx = room.cx + 20;
-      const ry = room.cy + 48;
+      const rx = room.cx + 22;
+      const ry = room.cy + 47;
       this.houseDecko = { x: rx, y: ry, w, h };
+      const t = game.t;
+      const held = !!this.houseDrag;
+      if (this.mood && t > this.mood.until) this.mood = null;
+      const kind2 = held ? (this.mood?.kind === 'dizzy' ? 'dizzy' : 'surprised') : (this.mood?.kind ?? 'idle');
+      // Breathing, an occasional blink, and a little bounce when pleased.
+      const quiet = this.quiet();
+      const breathe = quiet ? 0 : Math.sin(t * 2.1);
+      // Smaller than standing so the chair back remains visible.
+      const sitScale = held ? 1 : 0.8;
+      let sx = sitScale * (1 - 0.012 * breathe);
+      let sy = sitScale * (1 + 0.02 * breathe);
+      const blink = !quiet && t % 4.3 < 0.14;
+      let closed = blink;
+      let lift = 0;
+      let tilt = 0;
+      let mark = '';
+      if (kind2 === 'surprised') {
+        sx = 0.93;
+        sy = 1.1;
+        mark = '!';
+      } else if (kind2 === 'dizzy') {
+        tilt = quiet ? 0 : Math.sin(t * 16) * 0.2;
+        closed = true;
+        mark = '@';
+      } else if (kind2 === 'happy') {
+        const age = t - (this.mood?.from ?? t);
+        closed = true;
+        lift = quiet ? 0 : Math.abs(Math.sin(age * 9)) * 9 * Math.max(0, 1 - age / 1.4);
+        mark = '♥';
+      }
       // Held by the pointer: it follows the drag, lifted a little.
       const px = rx + (this.houseDrag?.dx ?? 0);
-      const py = ry + (this.houseDrag?.dy ?? 0) - (this.houseDrag ? 6 : 0);
+      const py = ry + (this.houseDrag?.dy ?? 0) - (held ? 8 : 0) - lift;
       const alpha = Math.min(1, Math.max(0, (this.focusMix - 0.19) * 5));
+      a.shadow
+        .setTexture('contact-shadow')
+        .setPosition(rx + (this.houseDrag?.dx ?? 0), ry + (this.houseDrag?.dy ?? 0) + 2)
+        .setDepth(FOCUS_DEPTH + (held ? 3.4 : 2.4))
+        .setDisplaySize(w * (held || lift > 2 ? 0.7 : 0.95), 12)
+        .setAlpha(alpha * 0.4)
+        .setVisible(alpha > 0 && held);
       a.image
         .setTexture(sprite.body, actorTexture(frameFor(kind)))
         .setOrigin(actorFoot(s), s.sole)
-        .setDepth(FOCUS_DEPTH + 2)
+        .setDepth(FOCUS_DEPTH + (held ? 3.5 : 2.5))
         .setPosition(px, py)
-        .setDisplaySize(w, h)
+        .setDisplaySize(w * sx, h * sy)
         .setFlipX(false)
-        .setRotation(0)
+        .setRotation(tilt)
         .setVisible(alpha > 0)
         .setAlpha(alpha);
       a.face
-        .setTexture(sprite.face)
+        .setTexture(closed ? sprite.asleep : sprite.face)
         .setOrigin(actorFoot(s), s.sole)
-        .setDepth(FOCUS_DEPTH + 2.1)
+        .setDepth(FOCUS_DEPTH + (held ? 3.6 : 2.6))
         .setPosition(px, py)
-        .setDisplaySize(w, h)
+        .setDisplaySize(w * sx, h * sy)
         .setFlipX(false)
-        .setRotation(0)
+        .setRotation(tilt)
         .setVisible(alpha > 0)
+        .setAlpha(alpha);
+      this.emote
+        .setText(mark)
+        .setPosition(px + w * 0.28, py - h * sy - 2)
+        .setVisible(!!mark && alpha > 0)
         .setAlpha(alpha);
     } else {
       this.hideActor('working');
+      this.emote.setVisible(false);
       const rest = this.quiet() ? 0 : Math.max(0, 1 - (game.t - game.restAt) * 5);
       const line = game.state.fishing ?? game.fishingReel?.line;
       const now = game.worldNow();
