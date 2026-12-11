@@ -15,6 +15,7 @@ import { isIosApp, shareFromApp, watchAppInvites } from '../mobile';
 import { leaveWorld, type NetHooks } from '../net';
 import { canUsePasskeys } from '../passkeys';
 import { previewPrefix } from '../preview-mode';
+import { cartPreview } from '../render/cart-art';
 import type { PropsPainter } from '../render/props';
 import { forecast, type Sky } from '../render/weather';
 import { loadObject, storeObject } from '../world-library';
@@ -317,7 +318,8 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       const canvas = document.createElement('canvas');
       canvas.width = 128;
       canvas.height = 84;
-      painter.itemPreview(canvas, item === 'pot' ? 'planter' : item);
+      if (item === 'cart') cartPreview(canvas);
+      else painter.itemPreview(canvas, item === 'pot' ? 'planter' : item);
       art.append(canvas);
     }
   }
@@ -329,7 +331,13 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     if (cell.button.getAttribute('aria-label') !== aria) cell.button.setAttribute('aria-label', aria);
     cell.button.setAttribute(
       'aria-pressed',
-      String(outside ? i === activeSlot && (item ? itemTool(item) === game.tool : game.tool === 'hand') : i === moving),
+      String(
+        outside
+          ? item === 'cart'
+            ? game.riding
+            : i === activeSlot && (item ? itemTool(item) === game.tool : game.tool === 'hand')
+          : i === moving,
+      ),
     );
     cell.button.toggleAttribute('data-empty', !item);
     if (cell.count.textContent !== (count > 1 ? String(count) : ''))
@@ -363,6 +371,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   function useSlot(index: number): void {
     if (game.indoors || index < 0 || index >= QUICK_COUNT) return;
     readSlots();
+    if (slots[index] === 'cart') return void toggleCart();
     const tool = itemTool(slots[index]);
     if (!tool || !game.canEquip(tool)) {
       activeSlot = slots[index] ? -1 : index;
@@ -394,6 +403,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   }
 
   function drawBagArt(): void {
+    cartPreview(document.querySelector<HTMLCanvasElement>('#bagCart canvas')!);
     for (const button of toolButtons) {
       const canvas = button.querySelector('canvas');
       if (canvas && button.dataset.tool) painter.itemPreview(canvas, button.dataset.tool);
@@ -416,6 +426,9 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     const { pocket, harvest, fruit, fish } = game.state;
     el('bagStone').parentElement!.hidden = pocket.stone === 0;
     el('bagWood').parentElement!.hidden = pocket.wood === 0;
+    const cart = buttonEl('bagCart');
+    cart.hidden = !game.ownsCart;
+    cart.setAttribute('aria-pressed', String(game.riding));
     for (const tool of ['axe', 'pickaxe'] as const) {
       const button = document.querySelector<HTMLButtonElement>(`.bag-legacy [data-tool="${tool}"]`);
       if (button) button.hidden = !game.canEquip(tool);
@@ -492,7 +505,8 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
           c.width = 128;
           c.height = 84;
           c.setAttribute('aria-hidden', 'true');
-          if (item.art) painter.itemPreview(c, item.art);
+          if (item.id === 'cart') cartPreview(c);
+          else if (item.art) painter.itemPreview(c, item.art);
           else if (game.gearMode) painter.itemPreview(c, item.id === 'pot' ? 'planter' : item.id);
           else drawShopIcon(c, item.id);
           art = c;
@@ -508,7 +522,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
         const buy = document.createElement('button');
         buy.type = 'button';
         buy.dataset.buy = item.id;
-        const soldOut = item.pocket === 'pot' ? bought || potted : !!item.tool && have > 0;
+        const soldOut = item.pocket === 'pot' ? bought || potted : (!!item.tool || !!item.once) && have > 0;
         buy.disabled = soldOut || coins < item.price;
         buy.textContent = soldOut ? '샀어요' : `${item.price}코인`;
         buy.setAttribute('aria-label', `${item.name} ${item.price}코인에 사기`);
@@ -815,7 +829,26 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     else toggleChat(true);
   };
 
-  input = new Input(game, { act, equip, useSlot, cycleSlot, openPanel, closePanel, toggleChat, openChat });
+  /** The cart is ridden from its quick slot, the legacy bag button or B; play goes back to the world. */
+  function toggleCart(): void {
+    if (game.modal === 'bag') closePanel();
+    if (game.friendChat) toggleChat();
+    game.toggleCart();
+    if (game.riding) activeSlot = -1;
+    focusCanvas();
+    drawSlots();
+  }
+  input = new Input(game, {
+    act,
+    equip,
+    useSlot,
+    cycleSlot,
+    openPanel,
+    closePanel,
+    toggleChat,
+    openChat,
+    toggleCart,
+  });
   window.visualViewport?.addEventListener('resize', fitChat);
   drawer.addEventListener('cancel', (e) => {
     e.preventDefault();
@@ -897,6 +930,7 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   });
 
   // ---- actions ----
+  buttonEl('bagCart').onclick = toggleCart;
   buttonEl('wave').onclick = () => {
     if (!game.owner || game.indoors || Date.now() - game.lastWave < 1200) return;
     if (game.locationAction('wave')) {

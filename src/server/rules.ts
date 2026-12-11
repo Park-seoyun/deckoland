@@ -76,7 +76,7 @@ export interface Space {
 /** A connected, joined player: their live socket state plus the persisted profile. */
 export interface User {
   profile: Profile;
-  player: { id: string; x?: number; y?: number; sleeping?: boolean; autoWorking?: boolean };
+  player: { id: string; x?: number; y?: number; sleeping?: boolean; riding?: boolean; autoWorking?: boolean };
 }
 
 export interface ActionOutcome {
@@ -229,6 +229,7 @@ export function presence(user: User, now: number): Presence {
     base.x = player.x;
     base.y = player.y;
     if (player.sleeping) base.sleeping = true;
+    if (player.riding) base.riding = true;
   }
   return base;
 }
@@ -265,6 +266,7 @@ export function setDoor(user: User, { arrival }: Walkable = legacyWalkable): voi
   user.player.x = spot.x;
   user.player.y = spot.y;
   delete user.player.sleeping;
+  delete user.player.riding;
 }
 
 function inRange(user: User, spot: Point, radius: number): boolean {
@@ -445,6 +447,7 @@ export function applyAction(
         profile.homePaidAt = now;
         user.player.autoWorking = true;
         delete user.player.sleeping;
+        delete user.player.riding;
         delete user.player.x;
         delete user.player.y;
         mark('', false, true);

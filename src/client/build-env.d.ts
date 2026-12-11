@@ -43,7 +43,11 @@ interface DeckoTestSnapshot {
   route: number;
   idle: 'awake' | 'sleeping' | 'going-home';
   autoWorking: boolean;
-  peers: Pick<import('../shared/protocol').Presence, 'id' | 'name' | 'x' | 'y' | 'busy' | 'sleeping' | 'autoWorking'>[];
+  riding: boolean;
+  peers: Pick<
+    import('../shared/protocol').Presence,
+    'id' | 'name' | 'x' | 'y' | 'busy' | 'sleeping' | 'riding' | 'autoWorking'
+  >[];
   cam: { x: number; y: number } | null;
   scale: number;
 }
@@ -70,6 +74,7 @@ interface DeckoTestHandle {
     width: number;
     faceWidth: number;
     faceTexture: string;
+    cart: boolean;
     grabbed: boolean;
     contact: boolean;
     contactLean: number;

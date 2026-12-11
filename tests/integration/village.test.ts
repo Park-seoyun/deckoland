@@ -585,6 +585,10 @@ test('idle presence and automatic work are live-only; entering requires the play
   await b.get('presence', (m) => m.id === A.id && m.sleeping === true && m.x === 600);
   a.move(600, 451);
   await b.get('presence', (m) => m.id === A.id && m.sleeping === undefined && m.x === 600);
+  // Riding is only shown for a resident who owns a cart; a fresh resident's claim is dropped.
+  a.send({ type: 'move', x: 604, y: 451, riding: true });
+  const onFoot = await b.get('presence', (m) => m.id === A.id && m.x === 604);
+  expect(Object.hasOwn(onFoot, 'riding')).toBe(false);
   expect((await a.action('far', 'auto-work-start')).ok).toBe(false);
   a.move(448, 435);
   const entered = await a.action('work', 'auto-work-start');

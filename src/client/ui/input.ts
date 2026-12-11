@@ -12,6 +12,7 @@ export interface InputActions {
   closePanel(): void;
   toggleChat(): void;
   openChat(): void;
+  toggleCart(): void;
 }
 
 const MOVE_KEYS = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's'];
@@ -26,6 +27,7 @@ const PHYSICAL: Record<string, string> = {
   KeyQ: 'q',
   KeyM: 'm',
   KeyN: 'n',
+  KeyB: 'b',
 };
 const keyName = (event: KeyboardEvent): string => PHYSICAL[event.code] ?? event.key.toLowerCase();
 
@@ -120,6 +122,9 @@ export class Input {
       } else if (!e.repeat && !game.indoors && k === 'm') {
         e.preventDefault();
         this.actions.openPanel('menu');
+      } else if (!e.repeat && !game.indoors && k === 'b') {
+        e.preventDefault();
+        this.actions.toggleCart();
       }
     });
     window.addEventListener('keyup', (e) => this.keys.delete(keyName(e)));

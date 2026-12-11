@@ -647,6 +647,8 @@ export class VillageSpace extends DurableObject<VillageEnv> {
       const move = moveFields.safeParse(input);
       if (isIndoors(user, time) || !move.success) return;
       const { x: rawX, y: rawY, sleeping = false } = move.data;
+      // Only a resident who bought a cart can be shown riding one.
+      const riding = !!move.data.riding && user.profile.pocket.carts > 0;
       if (
         !validPosition(rawX, villageMap.bounds.x, villageMap.width) ||
         !validPosition(rawY, villageMap.bounds.y, villageMap.bounds.y + villageMap.bounds.h)
@@ -660,12 +662,14 @@ export class VillageSpace extends DurableObject<VillageEnv> {
           y,
           space.profiles.map((p) => p.slot),
         ) ||
-        (player.x === x && player.y === y && !!player.sleeping === sleeping)
+        (player.x === x && player.y === y && !!player.sleeping === sleeping && !!player.riding === riding)
       )
         return;
       player.x = x;
       player.y = y;
       player.sleeping = sleeping;
+      if (riding) player.riding = true;
+      else delete player.riding;
       ws.serializeAttachment(attachment);
       this.share({ type: 'presence', ...presence(user, time) }, ws);
       return;

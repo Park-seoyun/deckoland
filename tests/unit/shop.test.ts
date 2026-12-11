@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { CART_PRICE } from '../../src/shared/content';
 import { starterPocket } from '../../src/shared/pocket';
 import { buyItem, SHOP_ITEMS, withObject } from '../../src/shared/shop';
 
@@ -31,6 +32,24 @@ describe('village shop', () => {
     expect(buyItem(who, 'pot').ok).toBe(true);
     expect(who.bought).toBe(true);
     expect(buyItem(who, 'pot').ok).toBe(false);
+  });
+
+  test('a cart is bought once in either island mode and needs the full price', () => {
+    for (const gearMode of [false, true]) {
+      const poor = shopper(CART_PRICE - 1);
+      expect(buyItem(poor, 'cart', gearMode)).toEqual({
+        ok: false,
+        message: `${CART_PRICE}코인이 있어야 살 수 있어요.`,
+      });
+      expect(poor.pocket.carts).toBe(0);
+      const rider = shopper(CART_PRICE * 2);
+      expect(buyItem(rider, 'cart', gearMode).ok).toBe(true);
+      expect(rider.coins).toBe(CART_PRICE);
+      expect(rider.pocket.carts).toBe(1);
+      expect(buyItem(rider, 'cart', gearMode)).toEqual({ ok: false, message: '이미 가방에 있어요.' });
+      expect(rider.coins).toBe(CART_PRICE);
+    }
+    expect(withObject('도토리 수레')).toBe('도토리 수레를');
   });
 
   test('object particle follows the last syllable', () => {

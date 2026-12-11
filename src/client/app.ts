@@ -222,6 +222,8 @@ export class Game {
   route: Point[] = [];
   target: { goal: Point; action: (() => void) | null } | null = null;
   idle: 'awake' | 'sleeping' | 'going-home' = 'awake';
+  /** On my cart in this world; a live-only state that never goes into saves. */
+  riding = false;
   autoWorking = false;
   private homePaidAt = 0;
   private idleSince = performance.now();
@@ -301,6 +303,7 @@ export class Game {
   }
 
   openSolo(id: string, title: string, identity?: Identity & { accessory?: string }, island?: MapRecipe): boolean {
+    this.riding = false;
     const { ground, plots, pocket, messages, map, ...other } = loadObject(soloKey(id));
     const loaded = groundSchema.safeParse(ground);
     const savedPocket = pocketSchema.safeParse(pocket);
@@ -370,6 +373,28 @@ export class Game {
     return !!this.state.start || this.autoWorking;
   }
 
+  get ownsCart(): boolean {
+    return this.state.pocket.carts > 0;
+  }
+
+  /** Riding needs my own cart, the open village and an awake Decko. */
+  get canRide(): boolean {
+    return this.ownsCart && !this.arriving && !this.indoors && this.idle === 'awake';
+  }
+
+  toggleCart(): void {
+    if (this.modal || this.arriving || this.indoors) return;
+    if (!this.ownsCart) return void this.notice('상점에서 수레를 사면 탈 수 있어요.');
+    this.riding = !this.riding;
+    // Hands go on the pedals: whatever tool was out is put away while riding.
+    if (this.riding) {
+      if (this.tool === 'rod') this.cancelFishing();
+      this.tool = 'hand';
+    }
+    this.notice(this.riding ? '수레를 탔어요.' : '수레에서 내렸어요.');
+    this.publish(true);
+  }
+
   /** Wakes before the input is handled, so the same input can move or act. */
   recordActivity(): void {
     this.resetIdle();
@@ -388,6 +413,11 @@ export class Game {
   }
 
   updateIdle(now: number, heldInput: boolean): void {
+    // Going inside, dozing off or changing worlds puts the cart away.
+    if (this.riding && !this.canRide) {
+      this.riding = false;
+      this.publish(true);
+    }
     if (
       heldInput ||
       this.arriving ||
@@ -673,6 +703,12 @@ export class Game {
     if (this.indoors || this.modal || this.tool === tool) return;
     if (!this.canEquip(tool)) return void this.notice('상점에서 도구를 먼저 사 주세요.');
     if (this.tool === 'rod') this.cancelFishing();
+    // Picking up a tool means stepping out of the cart first.
+    if (this.riding && tool !== 'hand') {
+      this.riding = false;
+      this.notice('수레에서 내렸어요.');
+      this.publish(true);
+    }
     this.tool = tool;
     this.route = [];
     this.target = null;
@@ -1012,6 +1048,7 @@ export class Game {
       x: Math.round(this.p.x),
       y: Math.round(this.p.y),
       ...(this.idle === 'sleeping' ? { sleeping: true } : {}),
+      ...(this.riding ? { riding: true } : {}),
     });
     if (!force && (packet === this.lastPacket || Date.now() - this.sentAt < 95)) return;
     this.sentAt = Date.now();
