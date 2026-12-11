@@ -91,6 +91,11 @@ function drawShopIcon(canvas: HTMLCanvasElement, id: string): void {
   }
 }
 
+const WALK_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="13" cy="4.5" r="2"/><path d="m9 21 2.5-6-2-2.5 1-4.5L8 10l-1 3M12.5 8.5l2.5 3 3 .5M11.5 15l3 2 1 4"/></svg>';
+const VILLAGE_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 6-3 6 3 6-3v13l-6 3-6-3-6 3zM9 4v13M15 7v13"/></svg>';
+
 /** Action-button copy per spot. */
 const ACTION_LABELS: Record<string, string> = {
   harbor: '다른 마을 가기',
@@ -957,9 +962,16 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   buttonEl('menuToggle').onclick = () => openPanel('menu');
   buttonEl('menuBack').onclick = () => openPanel('menu');
   if (APP_MODE) {
-    buttonEl('focus').textContent = '산책가기';
+    // The house's two actions are icon buttons; the words stay as accessible names and tooltips.
+    const walkButton = buttonEl('focus');
+    walkButton.innerHTML = WALK_ICON;
+    walkButton.setAttribute('aria-label', '산책가기');
+    walkButton.title = '산책가기';
     const village = buttonEl('app-village');
     village.hidden = false;
+    village.innerHTML = VILLAGE_ICON;
+    village.setAttribute('aria-label', '마을 둘러보기');
+    village.title = '마을 둘러보기';
     village.onclick = () => {
       if (!game.indoors) return;
       el('stage').classList.add('app-excursion');
@@ -1254,6 +1266,11 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
       if (el('home-income').textContent !== readout) el('home-income').textContent = readout;
       const balance = `보유 ${game.state.coins}코인`;
       if (el('home-wallet').textContent !== balance) el('home-wallet').textContent = balance;
+      if (APP_MODE) {
+        const coins = `🪙 ${game.state.coins}`;
+        if (el('appCoins').textContent !== coins) el('appCoins').textContent = coins;
+        if (el('appIncome').textContent !== readout) el('appIncome').textContent = readout;
+      }
       const next = nextCareer(career);
       const upgrade = buttonEl('career-upgrade');
       upgrade.hidden = !next;

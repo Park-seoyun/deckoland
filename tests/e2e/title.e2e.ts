@@ -128,7 +128,7 @@ test('the compact app preview opens and resumes directly inside the house', asyn
   await page.locator('#arrival-name').fill('새싹');
   await page.locator('#world-submit').click();
   await expect(page.locator('#focusRoom')).toBeVisible();
-  await expect(page.locator('#focus')).toHaveText('산책가기');
+  await expect(page.locator('#focus')).toHaveAttribute('aria-label', '산책가기');
   await expect(page.locator('#title')).toBeHidden();
   await page.reload();
   await page.locator('#title-start').click();

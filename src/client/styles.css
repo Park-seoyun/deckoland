@@ -2865,9 +2865,35 @@ html.app #stage:not(.app-excursion):not(:has(#focusRoom:not([hidden]))) .hud {
   top: var(--edge-top);
   right: var(--edge-right);
   z-index: 5;
-  display: grid;
-  justify-items: end;
+  display: flex;
+  align-items: center;
   gap: 8px;
+}
+/* The small settings dropdown drops below the gear (the coins now share its row). */
+#appSettingsPanel:not(.app-settings-overlay) {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 190px;
+}
+/* Coins and income sit next to the settings gear. */
+#appWallet {
+  display: grid;
+  padding: 5px 12px;
+  line-height: 1.25;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+#appWallet strong {
+  font-size: 15px;
+}
+#appWallet small {
+  font-size: 11px;
+  opacity: 0.75;
+}
+/* In the house the wallet moved to the top; the bottom keeps just the buttons. */
+html.app :is(#focusStatus, #home-wallet, #home-income) {
+  display: none;
 }
 #appSettingsButton {
   display: grid;
@@ -2971,12 +2997,46 @@ html.app #stage:not(.app-excursion):not(:has(#focusRoom:not([hidden]))) .hud {
 html.app #arrival-advanced {
   display: none;
 }
-html.app #app-village {
-  grid-column: 1 / -1;
-  justify-self: center;
-  padding-inline: 12px;
-  border-radius: 999px;
+/* "산책가기" and "마을 둘러보기" are two round icon buttons in one row at the bottom. */
+html.app #focusRoom {
+  grid-template-columns: auto auto;
+  justify-content: center;
+  gap: 14px;
+  width: auto;
+  max-width: none;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+}
+html.app :is(#focus, #app-village) {
+  display: grid;
+  grid-column: auto;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
   cursor: pointer;
+}
+html.app #focus {
+  background: var(--leaf);
+  color: #fff;
+}
+html.app #app-village {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+html.app :is(#focus, #app-village) svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 html.app #app-village:focus-visible {
   outline: 2px solid var(--forest);

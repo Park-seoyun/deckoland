@@ -367,6 +367,7 @@ export class VillageScene extends Phaser.Scene {
       this.vh,
       { x: room.cx, y: room.cy },
       this.app.gearMode && this.app.state.cameraRange !== 'wide',
+      APP_MODE,
     );
     this.cam = cam;
     this.zoom = scale;

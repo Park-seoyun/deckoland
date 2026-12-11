@@ -62,11 +62,13 @@ export class VillageCamera {
     if (Math.abs(focus - this.focusMix) < 0.002) this.focusMix = focus;
   }
 
-  frame(vw: number, vh: number, room: Point, closeOutdoors = false): { cam: Point; scale: number } {
+  frame(vw: number, vh: number, room: Point, closeOutdoors = false, compact = false): { cam: Point; scale: number } {
     const { x, y, w, h } = this.bounds;
     const original = Math.max(vh / h, vw / w, Math.min(1.22, Math.max(0.77, vw / 1410)));
     const rest = closeOutdoors ? Math.max(original, Math.min(1.43, Math.max(0.91, vw / 1040))) : original;
-    const close = Math.min(3.1, Math.max(original * 1.65, Math.min(vw / (214 * 1.45), vh / (228 * 1.53))));
+    // The small app window shows the house larger and higher, leaving the bottom for its buttons.
+    const [padX, padY] = compact ? [0.7, 0.8] : [1.45, 1.53];
+    const close = Math.min(3.1, Math.max(original * 1.65, Math.min(vw / (214 * padX), vh / (228 * padY))));
     const mix = this.focusMix;
     const outdoor = rest * (1 + 0.065 * this.fishMix);
     const scale = outdoor + (Math.max(close, rest) - outdoor) * mix;
@@ -82,7 +84,7 @@ export class VillageCamera {
     return {
       cam: {
         x: coastalOrigin(cx - width * 0.5, x, w, width),
-        y: coastalOrigin(cy - height * (0.57 - 0.08 * mix), y, h, height),
+        y: coastalOrigin(cy - height * (0.57 - (compact ? 0.21 : 0.08) * mix), y, h, height),
       },
       scale,
     };
