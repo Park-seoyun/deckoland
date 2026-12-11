@@ -9,7 +9,12 @@ import { type MailResponse, mailOpen, mailSend } from './mail';
 import type { MapRecipe } from './map-recipe';
 import type { Pocket } from './pocket';
 
-export const moveFields = z.object({ x: z.number(), y: z.number(), sleeping: z.boolean().optional() });
+export const moveFields = z.object({
+  x: z.number(),
+  y: z.number(),
+  sleeping: z.boolean().optional(),
+  riding: z.boolean().optional(),
+});
 
 export const joinSchema = z.object({
   type: z.literal('join'),
@@ -121,6 +126,7 @@ export interface Presence {
   color: string;
   busy: boolean;
   sleeping?: boolean;
+  riding?: boolean;
   autoWorking?: boolean;
   accessory: string;
   roof: string;

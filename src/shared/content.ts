@@ -11,6 +11,9 @@ export const COIN_EVERY_MS = 5_000;
 export const COINS_PER_TICK = 2;
 export const POT_PRICE = 15;
 export const STARTING_COINS = 8;
+/** A cart is bought once per resident per world and rides at 1.6× walking speed. */
+export const CART_PRICE = 60;
+export const CART_SPEED = 1.6;
 
 export const MAX_PLAYERS = 6;
 export const WORLD_TITLE_MAX_LENGTH = 32;

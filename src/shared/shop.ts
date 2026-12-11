@@ -1,4 +1,4 @@
-import { POT_PRICE } from './content';
+import { CART_PRICE, POT_PRICE } from './content';
 import type { Gear } from './gear';
 import type { Pocket } from './pocket';
 
@@ -11,6 +11,8 @@ export interface ShopItem {
   /** Bag preview stamp (`PropsPainter.itemPreview`), when the item has one. */
   art?: string;
   tool?: Gear;
+  /** Kept once in the bag, like a tool, but not a hotbar tool. */
+  once?: true;
   pocket: keyof Pocket | 'pot';
   note: string;
 }
@@ -25,6 +27,15 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   { id: 'bench', name: '벤치', price: 20, qty: 1, art: 'bench', pocket: 'benches', note: '나란히 앉아요' },
   { id: 'lantern', name: '정원등', price: 18, qty: 1, art: 'lantern', pocket: 'lanterns', note: '저녁을 밝혀요' },
   { id: 'mailbox', name: '우체통', price: 30, qty: 1, art: 'mailbox', pocket: 'mailboxes', note: '편지를 남겨요' },
+  {
+    id: 'cart',
+    name: '도토리 수레',
+    price: CART_PRICE,
+    qty: 1,
+    once: true,
+    pocket: 'carts',
+    note: '페달을 밟아 더 빨리 다녀요',
+  },
 ];
 
 const GEAR_ITEMS: readonly ShopItem[] = [
@@ -89,7 +100,7 @@ export function buyItem(
 ): { ok: true; item: ShopItem } | { ok: false; message: string } {
   const item = shopItems(gearMode).find((x) => x.id === id);
   if (!item) return { ok: false, message: '상점에 없는 물건이에요.' };
-  if (item.tool && item.pocket !== 'pot' && who.pocket[item.pocket] > 0)
+  if ((item.tool || item.once) && item.pocket !== 'pot' && who.pocket[item.pocket] > 0)
     return { ok: false, message: '이미 가방에 있어요.' };
   if (item.pocket === 'pot' && (who.bought || who.potted)) return { ok: false, message: '이미 화분을 갖고 있어요.' };
   if (item.pocket !== 'pot' && who.pocket[item.pocket] + item.qty > POCKET_MAX)

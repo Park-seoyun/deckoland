@@ -26,3 +26,12 @@ test('purchased gear and harvest both use the same fixed bag and keep saved cell
   expect(itemTool(bag[4])).toBeNull();
   expect(itemTool(bag[0])).toBe('rod');
 });
+
+test('a newly bought cart takes the first free quick slot so it can be ridden right away', () => {
+  const state = { pocket: starterPocket(true), harvest: 0, fruit: 0, fish: 0, bought: false, potted: false };
+  state.pocket.carts = 1;
+  const bag = arrangeBag(decodeBag(['rod']), (key) => itemCount(state, key));
+  expect(bag.indexOf('cart')).toBe(0);
+  expect(bag.indexOf('seeds')).toBeGreaterThanOrEqual(5);
+  expect(itemTool('cart')).toBeNull();
+});

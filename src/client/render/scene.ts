@@ -1,6 +1,7 @@
 // The Phaser scene: tiled terrain, depth-sorted actors, the zoom into the home cutaway,
 // and the per-frame simulation step (movement, camera, effects). HUD lives in the DOM.
 import Phaser from 'phaser';
+import { CART_SPEED } from '../../shared/content';
 import { HARBOR, HARBOR_BOAT } from '../../shared/island';
 import { houseMailbox } from '../../shared/mail';
 import { type Point, villageMap } from '../../shared/village';
@@ -12,6 +13,7 @@ import { visibleLine } from '../world';
 import { ActorArt, actorFoot, actorTexture, avatarSize } from './actor-art';
 import { DESK_FRAME, frameFor, IMAGES, type ImageKey, SPRITES } from './atlas';
 import { VillageCamera } from './camera';
+import { cartAnchors, paintCart } from './cart-art';
 import { GardenPainter } from './garden';
 import { Landscape, MEADOW_TEXTURE } from './landscape';
 import type { PropsPainter } from './props';
@@ -33,6 +35,8 @@ interface Actor {
   face: Phaser.GameObjects.Image;
   image: Phaser.GameObjects.Image;
   hat: Phaser.GameObjects.Image;
+  cartBack: Phaser.GameObjects.Image;
+  cartFront: Phaser.GameObjects.Image;
   left: boolean;
   stride: number;
   turnDistance: number;
@@ -42,6 +46,13 @@ interface Actor {
 type SourceImage = HTMLImageElement | HTMLCanvasElement | ImageBitmap;
 
 const SPEED = 184;
+const CART_FRAMES = 8;
+const CART_W = 160;
+const CART_H = 104;
+const CART_SIZE = 104;
+const CART_SEAT = cartAnchors(CART_SIZE).seat;
+/** A rider is drawn a little smaller so the whole cart stays readable around them. */
+const RIDER_SCALE = 0.86;
 const FOCUS_DEPTH = 6000;
 
 export class VillageScene extends Phaser.Scene {
@@ -404,6 +415,21 @@ export class VillageScene extends Phaser.Scene {
       this.client.painter.stamp(ctx, key, 32, ['leaf', 'flower', 'glasses'].includes(key) ? 32 : 48);
       stamp.refresh();
     }
+    // The rider sits inside the acorn cup: its open top is drawn behind them, the cup wall, wheels and
+    // pedal crank in front. The front layer has one frame per 45° so the crank visibly goes round.
+    for (const [key, part, spin] of [
+      ['cart-back', 'back', 0] as const,
+      ...Array.from(
+        { length: CART_FRAMES },
+        (_, i) => [`cart-front-${i}`, 'front', (i * Math.PI * 2) / CART_FRAMES] as const,
+      ),
+    ]) {
+      const cart = this.textures.createCanvas(key, CART_W * 2, CART_H * 2)!;
+      const ctx = cart.getContext();
+      ctx.scale(2, 2);
+      paintCart(ctx, CART_W / 2, CART_H - 2, CART_SIZE, spin, part);
+      cart.refresh();
+    }
     this.decorations = villageMap.homes.map(({ decor: { x, y } }) =>
       this.add.image(x, y, 'stamp-planter').setOrigin(0.5, 0.75).setDisplaySize(64, 64).setDepth(y),
     );
@@ -417,7 +443,17 @@ export class VillageScene extends Phaser.Scene {
       const image = this.add.image(0, 0, sprite.body, actorTexture('red'));
       const face = this.add.image(0, 0, sprite.face);
       const hat = this.add.image(0, 0, 'stamp-leaf').setDisplaySize(64, 64);
-      a = { shadow, image, face, hat, left: false, stride: 0, turnDistance: 0, walkWeight: 0 };
+      const cartBack = this.add
+        .image(0, 0, 'cart-back')
+        .setOrigin(0.5, (CART_H - 2) / CART_H)
+        .setDisplaySize(CART_W, CART_H)
+        .setVisible(false);
+      const cartFront = this.add
+        .image(0, 0, 'cart-front-0')
+        .setOrigin(0.5, (CART_H - 2) / CART_H)
+        .setDisplaySize(CART_W, CART_H)
+        .setVisible(false);
+      a = { shadow, image, face, hat, cartBack, cartFront, left: false, stride: 0, turnDistance: 0, walkWeight: 0 };
       this.actors.set(id, a);
     }
     return a;
@@ -436,8 +472,11 @@ export class VillageScene extends Phaser.Scene {
     angling = 0,
     fishingDirection?: number,
     dt = 0,
+    riding = false,
   ): void {
     const a = this.actor(id);
+    const ground = y;
+    const footX = x;
     const key = frameFor(kind);
     const s = SPRITES[key]!;
     const distance = Math.hypot(step.x, step.y);
@@ -452,27 +491,48 @@ export class VillageScene extends Phaser.Scene {
     const moving = quiet ? 0 : Math.min(1, distance / 2);
     if (id === 'player' && !quiet) a.walkWeight += (moving - a.walkWeight) * (1 - Math.exp(-dt * (moving ? 24 : 17)));
     else a.walkWeight = moving;
-    const sway = Math.sin(a.stride) * a.walkWeight;
-    const stepFrame = sway > 0.32 ? 1 : sway < -0.32 ? 2 : 0;
+    const sway = riding ? 0 : Math.sin(a.stride) * a.walkWeight;
+    // In the cart the feet keep alternating as pedalling while the body stays still in the cup.
+    const pedal = riding ? Math.sin(a.stride * 1.3) * a.walkWeight : sway;
+    const stepFrame = pedal > 0.32 ? 1 : pedal < -0.32 ? 2 : 0;
     const breath = this.quiet() ? 0 : Math.sin(this.app.t * 2.8) * 0.027;
     const spring = sleeping ? 0.22 + breath : id === 'player' ? this.spring : 0;
     const pull = !sleeping && id === 'player' ? this.pull : 0;
     const tilt =
       sway * 0.023 + rest * 0.018 + pull + angling * (a.left ? 1 : -1) + (id === 'player' ? this.wallLean : 0);
-    const { w, h } = avatarSize(s);
+    const size = avatarSize(s);
+    const w = size.w * (riding ? RIDER_SCALE : 1);
+    const h = size.h * (riding ? RIDER_SCALE : 1);
     const sprite = this.art.sprite(key, color);
+    // The rider sits down in the acorn cup; its wall hides their lower body and the crank turns with the wheels.
+    a.cartBack.setVisible(riding);
+    a.cartFront.setVisible(riding);
+    if (riding) {
+      const frame = quiet ? 0 : Math.floor(a.stride / (Math.PI / 4)) % CART_FRAMES;
+      a.cartBack
+        .setPosition(x, ground)
+        .setDepth(ground - 0.05)
+        .setFlipX(a.left);
+      a.cartFront
+        .setTexture(`cart-front-${frame}`)
+        .setPosition(x, ground)
+        .setDepth(ground + 0.008)
+        .setFlipX(a.left);
+      x += CART_SEAT.x * (a.left ? -1 : 1);
+      y = ground + CART_SEAT.y;
+    }
     const origin = actorFoot(s, a.left);
     const faceY = y + h * spring * 0.51;
     a.shadow
-      .setPosition(x, y - 2.2)
-      .setDepth(y - 0.1)
-      .setDisplaySize(w * (0.82 + spring * 0.24), 15)
+      .setPosition(footX, ground - 2.2)
+      .setDepth(ground - 0.1)
+      .setDisplaySize(riding ? CART_SIZE * 0.95 : w * (0.82 + spring * 0.24), 15)
       .setVisible(true);
     a.image
       .setTexture(sprite.body, actorTexture(key, stepFrame))
       .setOrigin(origin, s.sole)
       .setPosition(x, y)
-      .setDepth(y)
+      .setDepth(ground)
       .setDisplaySize(w * (1 + spring * 0.62), h * (1 - spring))
       .setFlipX(a.left)
       .setRotation(tilt)
@@ -481,7 +541,7 @@ export class VillageScene extends Phaser.Scene {
       .setTexture(sleeping ? sprite.asleep : sprite.face)
       .setOrigin(origin, s.sole)
       .setPosition(x, faceY)
-      .setDepth(y + 0.005)
+      .setDepth(ground + 0.005)
       .setDisplaySize(w, h)
       .setFlipX(a.left)
       .setRotation(tilt)
@@ -496,7 +556,7 @@ export class VillageScene extends Phaser.Scene {
         .setTexture(hatTexture)
         .setPosition(x + h * (turned * (glasses ? 0.115 : 0.055) + sway * 0.02), y - h * lift * (1 - spring))
         .setDisplaySize(64, 64)
-        .setDepth(y + 0.01)
+        .setDepth(ground + 0.01)
         .setRotation(tilt);
     }
   }
@@ -518,6 +578,7 @@ export class VillageScene extends Phaser.Scene {
       width: a.image.displayWidth,
       faceWidth: a.face.displayWidth,
       faceTexture: a.face.texture.key,
+      cart: a.cartBack.visible,
       contact: this.wallContact,
       contactLean: this.wallLean,
       grabbed: this.grab !== null,
@@ -531,11 +592,14 @@ export class VillageScene extends Phaser.Scene {
     a.image.setVisible(false);
     a.face.setVisible(false);
     a.hat.setVisible(false);
+    a.cartBack.setVisible(false);
+    a.cartFront.setVisible(false);
   }
 
   private walk(dt: number, x: number, y: number, analog = false): void {
     const game = this.app;
     const { x: fromX, y: fromY } = game.p;
+    const speed = SPEED * (game.riding ? CART_SPEED : 1);
     let dx = x;
     let dy = y;
     const next = game.route[0];
@@ -543,7 +607,7 @@ export class VillageScene extends Phaser.Scene {
     if (!x && !y && next) {
       dx = next.x - game.p.x;
       dy = next.y - game.p.y;
-      if (Math.hypot(dx, dy) < SPEED * dt + 1.6 && visibleLine(game.p, next, (a, b) => game.isClear(a, b))) {
+      if (Math.hypot(dx, dy) < speed * dt + 1.6 && visibleLine(game.p, next, (a, b) => game.isClear(a, b))) {
         game.p = { ...next };
         game.route.shift();
         if (!game.route.length) {
@@ -557,13 +621,13 @@ export class VillageScene extends Phaser.Scene {
     }
     const length = Math.hypot(dx, dy);
     if (length && next) {
-      game.vx = (dx / length) * SPEED;
-      game.vy = (dy / length) * SPEED;
+      game.vx = (dx / length) * speed;
+      game.vy = (dy / length) * speed;
     } else {
       const ease = Math.min(1, dt * (length ? 26 : 35));
       const throttle = analog ? Math.min(1, length) : 1;
-      game.vx += ((length ? (dx / length) * SPEED * throttle : 0) - game.vx) * ease;
-      game.vy += ((length ? (dy / length) * SPEED * throttle : 0) - game.vy) * ease;
+      game.vx += ((length ? (dx / length) * speed * throttle : 0) - game.vx) * ease;
+      game.vy += ((length ? (dy / length) * speed * throttle : 0) - game.vy) * ease;
     }
     if (!length && Math.hypot(game.vx, game.vy) < 9) game.vx = game.vy = 0;
     const brush = game.layout.walking.brushesShrub(game.p.x, game.p.y) ? 0.86 : 1;
@@ -831,6 +895,8 @@ export class VillageScene extends Phaser.Scene {
       const sprite = this.art.sprite(frameFor(kind), color);
       a.shadow.setVisible(false);
       a.hat.setVisible(false);
+      a.cartBack.setVisible(false);
+      a.cartFront.setVisible(false);
       const px = room.cx + 20;
       const py = room.cy + 48;
       const alpha = Math.min(1, Math.max(0, (this.focusMix - 0.19) * 5));
@@ -876,6 +942,7 @@ export class VillageScene extends Phaser.Scene {
         angling,
         line ? line.x - game.p.x : undefined,
         dt,
+        game.riding,
       );
     }
 
@@ -903,6 +970,10 @@ export class VillageScene extends Phaser.Scene {
         m.accessory,
         0,
         m.sleeping,
+        0,
+        undefined,
+        0,
+        !!m.riding && !m.sleeping,
       );
     }
     this.client.painter.paint(game, this.view);

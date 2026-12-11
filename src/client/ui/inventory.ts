@@ -19,7 +19,7 @@ const FIELD = {
   pickaxe: 'pickaxes',
 } as const;
 export type ToolItem = Exclude<keyof typeof FIELD, 'seeds'>;
-export type Item = ToolItem | 'seeds' | 'harvest' | 'fruit' | 'fish' | 'pot' | 'wood' | 'stone';
+export type Item = ToolItem | 'seeds' | 'harvest' | 'fruit' | 'fish' | 'pot' | 'wood' | 'stone' | 'cart';
 
 export const ITEM_LABEL: Record<Item, string> = {
   seeds: '씨앗',
@@ -41,6 +41,7 @@ export const ITEM_LABEL: Record<Item, string> = {
   path: '흙길',
   axe: '도끼',
   pickaxe: '곡괭이',
+  cart: '도토리 수레',
 };
 const ITEMS = Object.keys(ITEM_LABEL) as Item[];
 
@@ -51,6 +52,7 @@ export function itemCount(
   if (key === 'harvest' || key === 'fruit' || key === 'fish') return profile[key];
   if (key === 'wood' || key === 'stone') return profile.pocket[key];
   if (key === 'pot') return profile.bought && !profile.potted ? 1 : 0;
+  if (key === 'cart') return profile.pocket.carts;
   return profile.pocket[FIELD[key]];
 }
 export function itemTool(item: Item | null | undefined): Tool | null {
@@ -72,7 +74,9 @@ export function arrangeBag(saved: readonly (Item | null)[], count: (item: Item) 
   const items = saved.map((item) => (item && count(item) > 0 ? item : null));
   for (const item of ITEMS) {
     if (count(item) <= 0 || items.includes(item)) continue;
-    const at = items.indexOf(null, QUICK_COUNT);
+    // A new cart is ridden from the quick row, so it takes a free quick slot first.
+    const quick = item === 'cart' ? items.indexOf(null) : -1;
+    const at = quick >= 0 && quick < QUICK_COUNT ? quick : items.indexOf(null, QUICK_COUNT);
     const place = at < 0 ? items.indexOf(null) : at;
     if (place >= 0) items[place] = item;
   }
