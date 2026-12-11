@@ -2895,7 +2895,8 @@ html.app #stage:not(.app-excursion):not(:has(#focusRoom:not([hidden]))) .hud {
 html.app :is(#focusStatus, #home-wallet, #home-income) {
   display: none;
 }
-#appSettingsButton {
+#appSettingsButton,
+#skillButton {
   display: grid;
   place-items: center;
   width: 44px;
@@ -2903,6 +2904,10 @@ html.app :is(#focusStatus, #home-wallet, #home-income) {
   padding: 0;
   color: var(--ink);
   cursor: pointer;
+}
+#skillButton svg {
+  width: 30px;
+  height: 24px;
 }
 #appSettingsButton svg {
   width: 22px;
@@ -2942,7 +2947,8 @@ html.app :is(#focusStatus, #home-wallet, #home-income) {
   margin: 0;
   font-size: 1.1rem;
 }
-#appSettingsClose {
+#appSettingsClose,
+#skillClose {
   width: 36px;
   height: 36px;
   border: 0;
@@ -2992,6 +2998,66 @@ html.app :is(#focusStatus, #home-wallet, #home-income) {
 }
 .app-update-status {
   opacity: 0.8;
+}
+.app-update-tools {
+  display: grid;
+  gap: 10px;
+}
+.app-update-tools[hidden] {
+  display: none;
+}
+.app-changelog,
+.app-skills {
+  display: grid;
+  gap: 10px;
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.app-changelog > li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--line);
+}
+.app-changelog small {
+  align-self: center;
+  opacity: 0.65;
+}
+.app-changelog ul {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: 13px;
+}
+.app-skill-intro {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.8;
+}
+.app-skills li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--recess);
+}
+.app-skills small {
+  grid-column: 1;
+  opacity: 0.7;
+}
+.app-skills em {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 750;
+  opacity: 0.55;
 }
 /* Compact setup stays simple. Saved worlds remain available from the house settings. */
 html.app #arrival-advanced {

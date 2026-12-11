@@ -102,6 +102,9 @@
           <strong id="appCoins"></strong>
           <small id="appIncome"></small>
         </div>
+        <button id="skillButton" type="button" class="glass" aria-label="스킬트리" aria-haspopup="dialog" aria-controls="skillPanel" aria-expanded="false" title="스킬트리">
+          <svg viewBox="20 2 50 38" aria-hidden="true"><path d="M24 28c-3-5 0-11 6-13 2-8 8-11 13-9 6 1 8 7 13 7 4 0 7-4 5-8 8 7 3 15-5 15v8z" fill="currentColor" stroke="none"/><path d="M32 21v1m12-1v1" stroke="#fff8e7" stroke-width="3" stroke-linecap="round"/></svg>
+        </button>
         <button id="appSettingsButton" type="button" class="glass" aria-label="설정" aria-haspopup="true" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/></svg>
         </button>
@@ -114,7 +117,7 @@
             <div class="app-tabs" role="tablist">
               <button type="button" role="tab" id="tab-general" data-tab="general" aria-selected="true">일반</button>
               <button type="button" role="tab" id="tab-worlds" data-tab="worlds" aria-selected="false">월드</button>
-              <button type="button" role="tab" id="tab-update" data-tab="update" aria-selected="false" hidden>업데이트</button>
+              <button type="button" role="tab" id="tab-update" data-tab="update" aria-selected="false">업데이트 내역</button>
             </div>
             <section class="app-pane" data-pane="general" role="tabpanel">
               <label class="app-setting"><span>다크 모드</span><input id="darkMode" type="checkbox" role="switch" /></label>
@@ -123,12 +126,30 @@
               <button id="appWorlds" class="app-setting-link" type="button">내 월드</button>
             </section>
             <section class="app-pane" data-pane="update" role="tabpanel" hidden>
-              <p class="app-version">현재 버전 <b id="appVersion">-</b></p>
-              <p id="updateStatus" class="app-update-status" role="status">새 버전이 있는지 확인해 보세요.</p>
-              <button id="updateCheck" class="hudbtn green" type="button">업데이트 확인</button>
-              <button id="updateApply" class="hudbtn green" type="button" hidden>지금 업데이트 (앱이 종료돼요)</button>
+              <div id="updateTools" class="app-update-tools" hidden>
+                <p class="app-version">현재 버전 <b id="appVersion">-</b></p>
+                <p id="updateStatus" class="app-update-status" role="status">새 버전이 있는지 확인해 보세요.</p>
+                <button id="updateCheck" class="hudbtn green" type="button">업데이트 확인</button>
+                <button id="updateApply" class="hudbtn green" type="button" hidden>지금 업데이트 (앱이 종료돼요)</button>
+              </div>
+              <ol id="changelog" class="app-changelog"></ol>
             </section>
           </div>
+        </div>
+      </div>
+
+      <div id="skillPanel" class="app-settings-overlay" hidden>
+        <div class="app-settings-card glass" role="dialog" aria-modal="true" aria-labelledby="skillTitle">
+          <header>
+            <h2 id="skillTitle">스킬트리</h2>
+            <button id="skillClose" type="button" aria-label="닫기">×</button>
+          </header>
+          <p class="app-skill-intro">레벨과 코인으로 덱코를 더 빠르게 키울 수 있게 준비하고 있어요.</p>
+          <ul class="app-skills">
+            <li><b>코인 더 빨리 쌓기</b><small>1분마다 받는 코인이 늘어나요</small><em>준비 중</em></li>
+            <li><b>농사 더 빠르게</b><small>작물이 더 빨리 자라요</small><em>준비 중</em></li>
+            <li><b>속도 올리기</b><small>덱코가 더 빠르게 움직여요</small><em>준비 중</em></li>
+          </ul>
         </div>
       </div>
 
