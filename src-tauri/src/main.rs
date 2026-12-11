@@ -39,13 +39,16 @@ fn game_window(app: &AppHandle) -> tauri::Result<()> {
         return window.set_focus();
     }
     #[cfg(target_os = "windows")]
-    let (width, height, min_width, min_height) = (492.0, 680.0, 370.0, 520.0);
+    let (width, height, min_width, min_height) = (400.0, 640.0, 400.0, 640.0);
     #[cfg(not(target_os = "windows"))]
     let (width, height, min_width, min_height) = (1280.0, 800.0, 700.0, 480.0);
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("덱코랜드")
         .inner_size(width, height)
         .min_inner_size(min_width, min_height)
+        // 채팅창만 한 작은 앱 창: Windows 에서는 크기를 고정한다.
+        .resizable(cfg!(not(target_os = "windows")))
+        .maximizable(cfg!(not(target_os = "windows")))
         .center()
         .on_navigation(|url| {
             if url.as_str() == ONLINE {
@@ -56,6 +59,9 @@ fn game_window(app: &AppHandle) -> tauri::Result<()> {
         })
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
+    // 작은 앱 창에는 맨 위 메뉴 줄이 없다 (Windows).
+    #[cfg(target_os = "windows")]
+    let _ = window.remove_menu();
     Ok(())
 }
 
