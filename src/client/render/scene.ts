@@ -565,6 +565,10 @@ export class VillageScene extends Phaser.Scene {
     return this.snowTrail?.count ?? 0;
   }
 
+  inspectSnowRuts(): number {
+    return this.snowTrail?.rutCount ?? 0;
+  }
+
   inspectPlayer() {
     const a = this.actors.get('player');
     if (!a) return null;
@@ -736,7 +740,7 @@ export class VillageScene extends Phaser.Scene {
     this.travel = game.indoors ? { x: 0, y: 0 } : { x: game.p.x - before.x, y: game.p.y - before.y };
     game.walked = Math.hypot(this.travel.x, this.travel.y) > 0.4;
     if (game.walked) {
-      this.snowTrail.walk('me', before, game.p, ms / 1000, (x, y) => snowyFooting(game, x, y));
+      this.snowTrail.walk('me', before, game.p, ms / 1000, (x, y) => snowyFooting(game, x, y), game.riding);
       if (castBeforeWalking && game.state.fishing === castBeforeWalking) game.cancelFishing();
       const angle = Math.round(Math.atan2(this.travel.y, this.travel.x) / (Math.PI / 4)) * (Math.PI / 4);
       game.heading = { x: Math.cos(angle), y: Math.sin(angle) };
@@ -959,7 +963,14 @@ export class VillageScene extends Phaser.Scene {
       const ease = 1 - Math.exp(-dt * 17);
       m.drawX = a + (mx - a) * ease;
       m.drawY = b + (my - b) * ease;
-      this.snowTrail.walk(m.id, { x: a, y: b }, { x: m.drawX, y: m.drawY }, at, (x, y) => snowyFooting(game, x, y));
+      this.snowTrail.walk(
+        m.id,
+        { x: a, y: b },
+        { x: m.drawX, y: m.drawY },
+        at,
+        (x, y) => snowyFooting(game, x, y),
+        !!m.riding && !m.sleeping,
+      );
       this.showActor(
         `peer:${m.id}`,
         m.drawX,

@@ -32,6 +32,7 @@ interface DeckoTestSnapshot {
   weather: string;
   season: string;
   snowPrints: number;
+  snowRuts: number;
   time: string;
   lowMotion: boolean;
   messages: unknown[];

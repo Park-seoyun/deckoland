@@ -77,6 +77,7 @@ if (!__IOS_SOLO__ && new URLSearchParams(location.search).has('test')) {
         tool: game.tool,
         season: game.season,
         snowPrints: scene?.inspectSnow() ?? 0,
+        snowRuts: scene?.inspectSnowRuts() ?? 0,
         waterBursts: game.fx.filter((f) => f.kind === 'water').length,
         peers: [...game.peers.values()].map(({ id, name, x, y, busy, sleeping, riding, autoWorking }) => ({
           id,
