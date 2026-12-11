@@ -2886,8 +2886,86 @@ html.app #stage:not(.app-excursion):not(:has(#focusRoom:not([hidden]))) .hud {
   stroke-width: 2;
   stroke-linecap: round;
 }
-#appSettingsPanel {
-  padding: 10px 14px 4px;
+/* Settings: a centred card with tabs, like the other Deckoland panels. */
+.app-settings-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: #0006;
+}
+.app-settings-overlay[hidden] {
+  display: none;
+}
+.app-settings-card {
+  display: grid;
+  gap: 12px;
+  width: min(360px, 100%);
+  max-height: 100%;
+  padding: 14px 16px 16px;
+  color: var(--ink);
+}
+.app-settings-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.app-settings-card h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+#appSettingsClose {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.app-tabs {
+  display: flex;
+  gap: 6px;
+  border-block-end: 1px solid var(--line);
+}
+.app-tabs button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-block-end: 3px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 750;
+  opacity: 0.6;
+  cursor: pointer;
+}
+.app-tabs button[aria-selected="true"] {
+  border-block-end-color: var(--leaf);
+  opacity: 1;
+}
+.app-pane {
+  display: grid;
+  gap: 10px;
+  min-height: 120px;
+  align-content: start;
+}
+.app-pane[hidden] {
+  display: none;
+}
+.app-pane .app-setting-link {
+  margin-top: 0;
+  border-block-start: 0;
+}
+.app-pane p {
+  margin: 0;
+}
+.app-update-status {
+  opacity: 0.8;
 }
 /* Compact setup stays simple. Saved worlds remain available from the house settings. */
 html.app #arrival-advanced {

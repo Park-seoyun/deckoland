@@ -101,9 +101,30 @@
         <button id="appSettingsButton" type="button" class="glass" aria-label="설정" aria-haspopup="true" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/></svg>
         </button>
-        <div id="appSettingsPanel" class="glass" hidden>
-          <label class="app-setting"><span>다크 모드</span><input id="darkMode" type="checkbox" role="switch" /></label>
-          <button id="appWorlds" class="app-setting-link" type="button">내 월드</button>
+        <div id="appSettingsPanel" class="app-settings-overlay" hidden>
+          <div class="app-settings-card glass" role="dialog" aria-modal="true" aria-labelledby="appSettingsTitle">
+            <header>
+              <h2 id="appSettingsTitle">설정</h2>
+              <button id="appSettingsClose" type="button" aria-label="닫기">×</button>
+            </header>
+            <div class="app-tabs" role="tablist">
+              <button type="button" role="tab" id="tab-general" data-tab="general" aria-selected="true">일반</button>
+              <button type="button" role="tab" id="tab-worlds" data-tab="worlds" aria-selected="false">월드</button>
+              <button type="button" role="tab" id="tab-update" data-tab="update" aria-selected="false" hidden>업데이트</button>
+            </div>
+            <section class="app-pane" data-pane="general" role="tabpanel">
+              <label class="app-setting"><span>다크 모드</span><input id="darkMode" type="checkbox" role="switch" /></label>
+            </section>
+            <section class="app-pane" data-pane="worlds" role="tabpanel" hidden>
+              <button id="appWorlds" class="app-setting-link" type="button">내 월드</button>
+            </section>
+            <section class="app-pane" data-pane="update" role="tabpanel" hidden>
+              <p class="app-version">현재 버전 <b id="appVersion">-</b></p>
+              <p id="updateStatus" class="app-update-status" role="status">새 버전이 있는지 확인해 보세요.</p>
+              <button id="updateCheck" class="hudbtn green" type="button">업데이트 확인</button>
+              <button id="updateApply" class="hudbtn green" type="button" hidden>지금 업데이트 (앱이 종료돼요)</button>
+            </section>
+          </div>
         </div>
       </div>
 

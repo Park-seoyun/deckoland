@@ -101,6 +101,8 @@ fn main() {
         windows_walk::set_walk_hit,
         windows_walk::go_home,
         windows_walk::open_item,
+        updates::update_check,
+        updates::update_apply,
     ]);
     let app = builder
         .menu(|app| {

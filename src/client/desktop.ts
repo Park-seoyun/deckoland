@@ -52,3 +52,19 @@ export async function startWalk(image: string, name: string): Promise<boolean> {
     return false;
   }
 }
+
+export interface UpdateInfo {
+  state: 'unavailable' | 'latest' | 'ready';
+  version: string;
+}
+
+/** Settings tab: asks the desktop shell for a newer verified version. Null outside the Windows app. */
+export async function checkUpdate(): Promise<UpdateInfo | null> {
+  if (!tauri || !DESKTOP_WALK) return null;
+  return (await tauri.invoke('update_check')) as UpdateInfo;
+}
+
+/** Installs the verified update now; the app closes while the installer runs. */
+export async function applyUpdate(): Promise<void> {
+  await tauri?.invoke('update_apply');
+}

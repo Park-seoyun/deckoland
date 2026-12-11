@@ -152,6 +152,7 @@ test('the compact app preview opens and resumes directly inside the house', asyn
   expect(await page.evaluate(() => window.deckoTest.get().autoWorking)).toBe(true);
   // The separate gear entry continues to manage saved worlds.
   await page.getByRole('button', { name: '설정', exact: true }).click();
+  await page.getByRole('tab', { name: '월드', exact: true }).click();
   await page.getByRole('button', { name: '내 월드', exact: true }).click();
   await expect(page.locator('#appSettingsPanel')).toBeHidden();
   const saved = page.locator('#worlds-solo .world-row');

@@ -133,6 +133,48 @@ pub fn start(app: &mut App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Settings tab: look for a newer verified version now. Returns the state and the running version.
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub async fn update_check(app: AppHandle) -> Result<serde_json::Value, String> {
+    let version = env!("CARGO_PKG_VERSION");
+    let Some(state) = app.try_state::<Pending>() else {
+        // Development builds and public CI artifacts never register the updater.
+        return Ok(serde_json::json!({ "state": "unavailable", "version": version }));
+    };
+    let ready = |app: &AppHandle| {
+        app.state::<Pending>()
+            .0
+            .lock()
+            .map(|pending| pending.is_some())
+            .unwrap_or(false)
+    };
+    if !ready(&app) {
+        if let Some(package) = stage(&app).await.map_err(|err| err.to_string())? {
+            if let Ok(mut pending) = state.0.lock() {
+                *pending = Some(package);
+            }
+        }
+    }
+    let found = if ready(&app) { "ready" } else { "latest" };
+    Ok(serde_json::json!({ "state": found, "version": version }))
+}
+
+/// Settings tab: install the verified package now. Quitting runs `on_exit`, which installs it.
+#[cfg(target_os = "windows")]
+#[tauri::command]
+pub fn update_apply(app: AppHandle) -> Result<(), String> {
+    let ready = app
+        .try_state::<Pending>()
+        .and_then(|state| state.0.lock().ok().map(|pending| pending.is_some()))
+        .unwrap_or(false);
+    if !ready {
+        return Err("no verified update is ready".into());
+    }
+    app.exit(0);
+    Ok(())
+}
+
 /// Invoked only after the running app has been asked to exit. If no verified
 /// package is ready, don't delay quitting for a request or an unfinished download.
 pub fn on_exit(app: &AppHandle) {

@@ -7,6 +7,8 @@ fn main() {
             "set_walk_hit",
             "go_home",
             "open_item",
+            "update_check",
+            "update_apply",
         ]),
     ))
     .expect("Deckoland build permissions");
