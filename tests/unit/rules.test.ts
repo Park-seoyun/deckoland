@@ -68,23 +68,28 @@ describe('village rules', () => {
     expect(settleHome(user.profile, firstPay)).toBe(true);
     expect(settleHome(user.profile, firstPay)).toBe(false);
     expect(selfState(user.profile, firstPay, user.player)).toMatchObject({
-      coins: 32,
+      coins: 9,
       busyUntil: 0,
       focusStarted: 0,
       autoWorking: true,
     });
 
-    expect(act(user, space, 'career-upgrade', firstPay + 750, { op: 'skip', index: 99 }).result.ok).toBe(true);
-    expect(user.profile).toMatchObject({ coins: 2, career: 1 });
-    expect(act(user, space, 'career-upgrade', firstPay + 800).result.ok).toBe(false);
-    expect(settleHome(user.profile, firstPay + INCOME_MINUTE_MS)).toBe(true);
-    expect(user.profile.coins).toBe(32);
-    const stop = act(user, space, 'auto-work-stop', firstPay + INCOME_MINUTE_MS + 1000);
+    // A walk pays affection and experience by the minutes it actually lasted.
+    expect(act(user, space, 'walk-start', firstPay + 750).result.ok).toBe(true);
+    const walkEnd = firstPay + 750 + 5 * INCOME_MINUTE_MS;
+    const walked = act(user, space, 'walk-end', walkEnd);
+    expect(walked.result.ok).toBe(true);
+    expect(walked.result.message).toContain('5분 산책');
+    expect(user.profile.xp).toBeGreaterThan(0);
+    expect(user.profile.affection).toBeGreaterThan(50);
+    // Coins kept arriving at one a minute while the Decko was out.
+    expect(user.profile.coins).toBe(14);
+    const stop = act(user, space, 'auto-work-stop', walkEnd + 1000);
     expect(stop.result.ok).toBe(true);
     expect(user.profile.homePaidAt).toBe(0);
     expect(user.player).toMatchObject(HOME_SPOTS[0]!);
-    expect(settleHome(user.profile, firstPay + INCOME_MINUTE_MS * 2)).toBe(false);
-    expect(act(user, space, 'career-upgrade', firstPay + INCOME_MINUTE_MS * 2).result.ok).toBe(false);
+    expect(settleHome(user.profile, walkEnd + INCOME_MINUTE_MS * 2)).toBe(false);
+    expect(act(user, space, 'walk-start', walkEnd + INCOME_MINUTE_MS * 2).result.ok).toBe(false);
   });
 
   test('legacy focus expiry settles using the original capped rate without duplicate pay', () => {

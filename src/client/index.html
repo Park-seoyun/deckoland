@@ -89,13 +89,22 @@
         <span class="overline" id="focusStatus">집에서 일하는 중</span>
         <span id="home-wallet"></span>
         <strong id="home-income"></strong>
-        <div id="home-career">
-          <button id="career-upgrade" type="button" class="hudbtn" aria-describedby="career-preview"></button>
-          <small id="career-preview"></small>
-        </div>
         <button id="focus" type="button" class="world-chip primary-action" aria-keyshortcuts="E">밖으로 나가기</button>
         <button id="app-village" type="button" class="textbtn" hidden>마을 둘러보기</button>
       </section>
+
+      <div id="appGrowth" class="app-growth glass" hidden aria-label="덱코 성장">
+        <div class="lv"><small>Lv</small><strong id="lvNum">1</strong></div>
+        <div class="gauges">
+          <div class="gauge xp" role="progressbar" aria-label="경험치" aria-valuemin="0" aria-valuemax="100"><i id="xpFill"></i></div>
+          <div class="needs">
+            <span aria-hidden="true">♥</span>
+            <div class="gauge love" role="progressbar" aria-label="애정도" aria-valuemin="0" aria-valuemax="100"><i id="loveFill"></i></div>
+            <span aria-hidden="true">🍎</span>
+            <div class="gauge hunger" role="progressbar" aria-label="배고픔 (가득 찰수록 배불러요)" aria-valuemin="0" aria-valuemax="100"><i id="hungerFill"></i></div>
+          </div>
+        </div>
+      </div>
 
       <div id="appSettings" class="app-settings" hidden>
         <div id="appWallet" class="glass" aria-live="polite">

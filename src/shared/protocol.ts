@@ -90,7 +90,10 @@ export interface SelfState {
   fishing: Fishing | null;
   busyUntil: number;
   focusStarted: number;
-  career?: number;
+  /** Growth: experience (level 1..999 derives from it) and the two needs, 0..100. */
+  xp: number;
+  affection: number;
+  hunger: number;
   autoWorking?: boolean;
   kind: string;
   color: string;

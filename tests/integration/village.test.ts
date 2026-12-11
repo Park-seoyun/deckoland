@@ -127,7 +127,7 @@ interface Welcome extends Inbox {
     pocket: Pocket;
     coins: number;
     focusStarted: number;
-    career?: number;
+    xp?: number;
     autoWorking?: boolean;
     roof: string;
   };
@@ -613,7 +613,7 @@ test('idle presence and automatic work are live-only; entering requires the play
   expect(R.self.coins).toBe(A.self.coins);
 }, 30_000);
 
-test('a connected resident earns once per minute and can permanently train without being ejected', async () => {
+test('a connected resident earns a coin a minute and grows from walking, without being ejected', async () => {
   await start();
   const room = randomUUID().replaceAll('-', '');
   const player = connect(room, '일하는 주민', null, undefined, true);
@@ -622,16 +622,12 @@ test('a connected resident earns once per minute and can permanently train witho
     coins: a.self.coins,
     autoWorking: true,
   });
-  expect((await player.action('poor', 'career-upgrade')).ok).toBe(false);
   // No sync requests: the real Durable Object alarm must settle and notify by itself.
   const paid = await player.get<{ self: Welcome['self'] }>('state', (m) => m.self.coins > a.self.coins, 125_000);
-  expect(paid.self).toMatchObject({ coins: a.self.coins + 24, autoWorking: true, focusStarted: 0 });
-  const upgrade = await player.action('training', 'career-upgrade');
-  expect(upgrade).toMatchObject({ ok: true, self: { coins: a.self.coins + 24 - 30, career: 1, autoWorking: true } });
-  expect(await player.action('training', 'career-upgrade')).toMatchObject({
-    ok: true,
-    self: { coins: upgrade.self.coins, career: 1 },
-  });
+  expect(paid.self).toMatchObject({ coins: a.self.coins + 1, autoWorking: true, focusStarted: 0 });
+  expect((await player.action('walk', 'walk-start')).ok).toBe(true);
+  // Under a minute away earns nothing, but the walk is closed.
+  expect(await player.action('walked', 'walk-end')).toMatchObject({ ok: true, self: { xp: 0 } });
   const departed = closed(player.ws);
   player.ws.close();
   await departed;
@@ -641,7 +637,7 @@ test('a connected resident earns once per minute and can permanently train witho
   }
   const resident = connect(room, '일하는 주민', a.token);
   const rejoined: Welcome = await resident.get('welcome');
-  expect(rejoined.self).toMatchObject({ coins: upgrade.self.coins, career: 1, focusStarted: 0 });
+  expect(rejoined.self).toMatchObject({ coins: paid.self.coins, focusStarted: 0, xp: 0 });
   expect(rejoined.self.autoWorking).toBeUndefined();
   resident.ws.close();
 }, 140_000);

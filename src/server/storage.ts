@@ -4,11 +4,17 @@
 import { z } from 'zod';
 import { catchesSchema, fishingSchema } from '../shared/fishing';
 import { expandLegacyBeds, groundSchema } from '../shared/gardening';
-import { MAX_CAREER } from '../shared/income';
+import { MAX_LEVEL, MAX_STAT, xpAt } from '../shared/growth';
+import { LEGACY_CAREER_MAX } from '../shared/income';
 import { mapRecipeSchema } from '../shared/map-recipe';
 import { pocketSchema, starterPocket } from '../shared/pocket';
 import { PLOT_COUNT } from '../shared/village';
 import { emptySpace, type Space } from './rules';
+
+type SqlValue = ArrayBuffer | string | number | null;
+export interface VillageSql {
+  exec<Row extends Record<string, SqlValue>>(query: string, ...bindings: SqlValue[]): { toArray(): Row[] };
+}
 
 interface Migration {
   tag: string;
@@ -32,7 +38,7 @@ export const MIGRATIONS: readonly Migration[] = [
   },
 ];
 
-export function migrate(sql: SqlStorage): void {
+export function migrate(sql: VillageSql): void {
   sql.exec('CREATE TABLE IF NOT EXISTS schema_migrations (tag TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)');
   const applied = new Set(
     sql
@@ -76,7 +82,12 @@ const profileSchema = z.object({
   focusStarted: z.number(),
   busyUntil: z.number(),
   paid: z.number(),
-  career: z.number().int().min(0).max(MAX_CAREER).catch(0),
+  career: z.number().int().min(0).max(LEGACY_CAREER_MAX).optional().catch(undefined),
+  xp: z.number().min(0).max(xpAt(MAX_LEVEL)).catch(0),
+  affection: z.number().min(0).max(MAX_STAT).catch(50),
+  hunger: z.number().min(0).max(MAX_STAT).catch(70),
+  growthAt: z.number().nonnegative().catch(0),
+  walkAt: z.number().nonnegative().catch(0),
   homePaidAt: z.number().int().nonnegative().catch(0),
   receipts: z.array(receiptSchema),
 });
@@ -97,9 +108,9 @@ function normalizePlots(plots: number[]): number[] {
 }
 
 export class VillageStore {
-  private readonly sql: SqlStorage;
+  private readonly sql: VillageSql;
 
-  constructor(sql: SqlStorage) {
+  constructor(sql: VillageSql) {
     this.sql = sql;
     migrate(sql);
   }

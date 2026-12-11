@@ -97,16 +97,14 @@ test('solo home: enter with real input, earn by the minute, train and leave @smo
   await expect(page.locator('#actionLabel')).toHaveText('집에 들어가기');
   await page.keyboard.press('e');
   await expect(page.locator('#stage')).toHaveClass(/in-focus/);
-  await expect(page.locator('#home-income')).toHaveText('1분마다 24코인');
+  await expect(page.locator('#home-income')).toHaveText('1분마다 1코인');
   await expect(page.locator('#focusRoom progress, #timer')).toHaveCount(0);
-  await expect(page.locator('#career-upgrade')).toBeDisabled();
+  await expect(page.locator('#lvNum')).toHaveText('1');
   await page.clock.fastForward(61_000);
-  await expect(page.locator('#home-wallet')).toHaveText(`보유 ${coins + 24}코인`);
+  await expect(page.locator('#home-wallet')).toHaveText(`보유 ${coins + 1}코인`);
   await expect(page.locator('#focusRoom')).toBeVisible();
-  await page.getByRole('button', { name: '일 배우기 · 30코인' }).click();
-  await expect(page.locator('#home-income')).toHaveText('1분마다 30코인');
   await page.clock.fastForward(60_000);
-  await expect(page.locator('#home-wallet')).toHaveText(`보유 ${coins + 24}코인`); // -30 upgrade +30 second minute.
+  await expect(page.locator('#home-wallet')).toHaveText(`보유 ${coins + 2}코인`);
   await page.screenshot({ path: testInfo.outputPath('solo-home-income.png'), animations: 'disabled' });
   await page.getByRole('button', { name: '밖으로 나가기' }).click();
   await expect(page.locator('#stage')).not.toHaveClass(/in-focus/);

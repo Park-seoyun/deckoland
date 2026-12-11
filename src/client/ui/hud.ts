@@ -5,7 +5,8 @@ import { MAX_PLAYERS } from '../../shared/content';
 import { FISH, FISH_IDS, fishingPhase, waterLabels } from '../../shared/fishing';
 import type { Tool } from '../../shared/gardening';
 import { isGear } from '../../shared/gear';
-import { incomeRate, nextCareer } from '../../shared/income';
+import { levelProgress, viewGrowth } from '../../shared/growth';
+import { incomeRate } from '../../shared/income';
 import { islandDate, KST, SEASON_NAMES, validSeason } from '../../shared/seasons';
 import { shopItems } from '../../shared/shop';
 import { googleSignIn } from '../account';
@@ -810,8 +811,19 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   async function walk(): Promise<void> {
     const kind = game.state.kind;
     const image = petImage(painter, kind, game.state.accessory, avatarColor(game.state.color, kind));
-    if (!(await startWalk(image, game.state.name || '덱코'))) game.notice('산책은 데스크톱 앱에서 할 수 있어요.');
+    if (await startWalk(image, game.state.name || '덱코')) {
+      game.beginWalk();
+      walkingSince = Date.now();
+    } else game.notice('산책은 데스크톱 앱에서 할 수 있어요.');
   }
+
+  // The app window is hidden during a walk and shown again when the Decko comes home.
+  let walkingSince = 0;
+  const comeHome = (): void => {
+    if (!walkingSince || Date.now() - walkingSince < 3000) return;
+    walkingSince = 0;
+    game.endWalk();
+  };
 
   const act = (): void => {
     // In the app window the house is home: the exit button is a walk on the real desktop instead.
@@ -967,6 +979,8 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     walkButton.innerHTML = WALK_ICON;
     walkButton.setAttribute('aria-label', '산책가기');
     walkButton.title = '산책가기';
+    // Dragging Decko performs the same action as the accessible walk button.
+    game.walkOut = () => void walk();
     const village = buttonEl('app-village');
     village.hidden = false;
     village.innerHTML = VILLAGE_ICON;
@@ -981,7 +995,6 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     };
   }
   buttonEl('focus').onclick = act;
-  buttonEl('career-upgrade').onclick = () => game.improveCareer();
   buttonEl('go').onclick = act;
   buttonEl('deckoIdentityTab').onclick = () => {
     if (game.modal !== 'profile') openPanel('profile');
@@ -1172,9 +1185,11 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
   buttonEl('copyInvite').onclick = () => void copyInvite('inviteStatus', 'visibleInvite');
   buttonEl('copyProfileInvite').onclick = () => void copyInvite('passkeyStatus', 'profileInvite');
   window.addEventListener('focus', () => {
+    comeHome();
     if (game.owner) game.send({ type: 'sync' });
   });
   document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) comeHome();
     if (!document.hidden && game.owner) game.send({ type: 'sync' });
     if (document.hidden) input.clear();
   });
@@ -1257,12 +1272,12 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
     if (!game.spaceEvents.some((e) => e.expires > Date.now())) el('spaceEvent').hidden = true;
 
     el('focusRoom').hidden = !game.indoors;
+    el('appGrowth').hidden = !game.indoors || !!game.modal || game.arriving;
     el('stage').classList.toggle('in-focus', game.indoors);
     if (APP_MODE && game.indoors) stage.classList.remove('app-excursion');
     el('stage').classList.toggle('low-motion', game.state.lowMotion);
     if (game.indoors) {
-      const career = game.state.career;
-      const readout = `1분마다 ${incomeRate(career)}코인`;
+      const readout = `1분마다 ${incomeRate()}코인`;
       if (el('home-income').textContent !== readout) el('home-income').textContent = readout;
       const balance = `보유 ${game.state.coins}코인`;
       if (el('home-wallet').textContent !== balance) el('home-wallet').textContent = balance;
@@ -1271,16 +1286,19 @@ export function createHud(game: Game, painter: PropsPainter, focusCanvas: () => 
         if (el('appCoins').textContent !== coins) el('appCoins').textContent = coins;
         if (el('appIncome').textContent !== readout) el('appIncome').textContent = readout;
       }
-      const next = nextCareer(career);
-      const upgrade = buttonEl('career-upgrade');
-      upgrade.hidden = !next;
-      upgrade.disabled = !next || game.state.coins < next.price || game.actionPending.has('career-upgrade::');
-      if (next) {
-        const label = `${next.label} · ${next.price}코인`;
-        if (upgrade.textContent !== label) upgrade.textContent = label;
+      const grow = viewGrowth(game.state, game.worldNow());
+      const { level, into, need } = levelProgress(grow.xp);
+      if (el('lvNum').textContent !== String(level)) el('lvNum').textContent = String(level);
+      const gauges: [string, number][] = [
+        ['xpFill', (into / need) * 100],
+        ['loveFill', grow.affection],
+        ['hungerFill', grow.hunger],
+      ];
+      for (const [id, pct] of gauges) {
+        const width = `${Math.round(pct)}%`;
+        if (el(id).style.width !== width) el(id).style.width = width;
       }
-      const preview = next ? `1분마다 ${next.rate}코인으로` : '가장 높은 수입에 도달했어요.';
-      if (el('career-preview').textContent !== preview) el('career-preview').textContent = preview;
+      el('xpFill').parentElement?.setAttribute('aria-valuenow', String(Math.round((into / need) * 100)));
     }
     for (const b of dockButtons) b.disabled = game.indoors;
     if (game.toastUntil && Date.now() > game.toastUntil) {

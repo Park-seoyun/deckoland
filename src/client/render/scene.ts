@@ -84,6 +84,9 @@ export class VillageScene extends Phaser.Scene {
   private garden!: GardenPainter;
   private art!: ActorArt;
   private grab: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
+  /** App window: the Decko sitting at its desk can be dragged out of the window to go for a walk. */
+  private houseDrag: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
+  private houseDecko = { x: 0, y: 0, w: 0, h: 0 };
   private spring = 0;
   private springSpeed = 0;
   private pull = 0;
@@ -192,6 +195,7 @@ export class VillageScene extends Phaser.Scene {
       .strokePath();
     this.newLetter.setVisible(false);
     this.bindAvatarTouch();
+    this.bindHouseDrag();
     this.game.canvas.tabIndex = 0;
     this.game.canvas.setAttribute('aria-label', '덱코랜드. 방향키로 걸어요. E 키로 행동하고 / 키로 채팅을 열어요.');
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
@@ -272,6 +276,70 @@ export class VillageScene extends Phaser.Scene {
       canvas.removeEventListener('pointermove', move);
       for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
         canvas.removeEventListener(event, up);
+    });
+  }
+
+  private bindHouseDrag(): void {
+    if (!APP_MODE) return;
+    const canvas = this.game.canvas;
+    const worldAt = (event: PointerEvent): Point => {
+      const b = canvas.getBoundingClientRect();
+      return {
+        x: this.cam.x + (event.clientX - b.left) / this.zoom,
+        y: this.cam.y + (event.clientY - b.top) / this.zoom,
+      };
+    };
+    const onDecko = (event: PointerEvent): boolean => {
+      const { x: px, y: py, w, h } = this.houseDecko;
+      const g = worldAt(event);
+      return Math.abs(g.x - px) < w * 0.6 && g.y < py + 6 && g.y > py - h;
+    };
+    const outside = (event: PointerEvent): boolean => {
+      const b = canvas.getBoundingClientRect();
+      return event.clientX < b.left || event.clientX > b.right || event.clientY < b.top || event.clientY > b.bottom;
+    };
+    const finish = (event: PointerEvent, leave: boolean): void => {
+      const drag = this.houseDrag;
+      if (drag?.id !== event.pointerId) return;
+      this.houseDrag = null;
+      canvas.style.cursor = '';
+      if (leave) this.app.walkOut?.();
+    };
+    const down = (event: PointerEvent) => {
+      if (event.button || this.houseDrag || !this.app.indoors || this.app.modal || this.app.arriving) return;
+      if (!onDecko(event)) return;
+      this.houseDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0 };
+      canvas.setPointerCapture(event.pointerId);
+      canvas.style.cursor = 'grabbing';
+      event.preventDefault();
+    };
+    const move = (event: PointerEvent) => {
+      const drag = this.houseDrag;
+      if (!drag) {
+        if (!event.buttons) canvas.style.cursor = this.app.indoors && onDecko(event) ? 'grab' : '';
+        return;
+      }
+      if (drag.id !== event.pointerId) return;
+      drag.dx = (event.clientX - drag.x) / this.zoom;
+      drag.dy = (event.clientY - drag.y) / this.zoom;
+      // Pulled clear of the window: off it goes.
+      if (outside(event) && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 40) finish(event, true);
+    };
+    const up = (event: PointerEvent) => {
+      const drag = this.houseDrag;
+      if (drag?.id !== event.pointerId) return;
+      const far = Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 90;
+      finish(event, far || (outside(event) && event.type === 'pointerup'));
+    };
+    canvas.addEventListener('pointerdown', down);
+    canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+    this.events.once('shutdown', () => {
+      canvas.removeEventListener('pointerdown', down);
+      canvas.removeEventListener('pointermove', move);
+      canvas.removeEventListener('pointerup', up);
+      canvas.removeEventListener('pointercancel', up);
     });
   }
 
@@ -902,8 +970,12 @@ export class VillageScene extends Phaser.Scene {
       a.hat.setVisible(false);
       a.cartBack.setVisible(false);
       a.cartFront.setVisible(false);
-      const px = room.cx + 20;
-      const py = room.cy + 48;
+      const rx = room.cx + 20;
+      const ry = room.cy + 48;
+      this.houseDecko = { x: rx, y: ry, w, h };
+      // Held by the pointer: it follows the drag, lifted a little.
+      const px = rx + (this.houseDrag?.dx ?? 0);
+      const py = ry + (this.houseDrag?.dy ?? 0) - (this.houseDrag ? 6 : 0);
       const alpha = Math.min(1, Math.max(0, (this.focusMix - 0.19) * 5));
       a.image
         .setTexture(sprite.body, actorTexture(frameFor(kind)))

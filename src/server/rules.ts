@@ -17,7 +17,8 @@ import { type Catches, castLine, collectFish, type Fishing, reelLine } from '../
 import { needsPlacementSpace } from '../shared/furniture';
 import { emptyGround, type GroundState } from '../shared/gardening';
 import { ownsToolForAction } from '../shared/gear';
-import { improveCareer, settleIncome } from '../shared/income';
+import { award, beginWalk, endWalk, type Growth, newGrowth, viewGrowth } from '../shared/growth';
+import { settleIncome } from '../shared/income';
 import { type Layout, loadLayout } from '../shared/layout';
 import { hasIslandFinish, type MapRecipe } from '../shared/map-recipe';
 import { canSpend, type Pocket, settlePocket, starterPocket } from '../shared/pocket';
@@ -34,7 +35,9 @@ export interface Receipt {
   message: string;
 }
 
-export interface Profile {
+export interface Profile extends Growth {
+  /** Retained from old saves; never affects the current income or protocol. */
+  career?: number;
   hash: string;
   account?: string;
   slot: number;
@@ -58,7 +61,6 @@ export interface Profile {
   focusStarted: number;
   busyUntil: number;
   paid: number;
-  career: number;
   homePaidAt: number;
   receipts: Receipt[];
 }
@@ -123,7 +125,7 @@ export function createProfile(hash: string, slot: number, name: string, purchase
     focusStarted: 0,
     busyUntil: 0,
     paid: 0,
-    career: 0,
+    ...newGrowth(),
     homePaidAt: 0,
     receipts: [],
   };
@@ -176,7 +178,9 @@ export function selfState(profile: Profile, now: number, player?: User['player']
     name: profile.name,
     hasPasskey: !!profile.passkey,
     coins: profile.coins,
-    career: profile.career,
+    ...(({ xp, affection, hunger }) => ({ xp, affection: Math.floor(affection), hunger: Math.floor(hunger) }))(
+      viewGrowth(profile, now),
+    ),
     bought: profile.bought,
     potted: profile.potted,
     harvest: profile.harvest,
@@ -304,7 +308,7 @@ export function applyAction(
     effect = fx;
   };
 
-  if (user.player.autoWorking && !['auto-work-stop', 'focus-stop', 'career-upgrade'].includes(m.action)) {
+  if (user.player.autoWorking && !['auto-work-stop', 'focus-stop', 'walk-start', 'walk-end'].includes(m.action)) {
     message = '밖으로 나간 뒤 할 수 있어요.';
   } else if (busy && m.action !== 'focus-stop') {
     message = '밖으로 나간 뒤 할 수 있어요.';
@@ -352,7 +356,9 @@ export function applyAction(
         const line = profile.fishing;
         profile.fishing = null;
         if (x != null && y != null && line && reelLine({ x, y }, line, now, walking)) {
-          mark(collectFish(profile, line));
+          const text = collectFish(profile, line);
+          award(profile, 'fish', now);
+          mark(text);
         } else message = '물고기를 놓쳤어요.';
         break;
       }
@@ -395,8 +401,14 @@ export function applyAction(
           break;
         }
         settlePocket(profile.pocket, m.op);
-        if (m.op === 'fruit') profile.fruit++;
-        if (m.op === 'reap') profile.harvest++;
+        if (m.op === 'fruit') {
+          profile.fruit++;
+          award(profile, 'fruit', now);
+        }
+        if (m.op === 'reap') {
+          profile.harvest++;
+          award(profile, 'harvest', now);
+        }
         mark(text, true);
         break;
       }
@@ -430,6 +442,7 @@ export function applyAction(
           }
           space.plots[i] = 0;
           profile.harvest++;
+          award(profile, 'harvest', now);
           mark('공동 텃밭에서 수확했어요!', true, false, true);
         }
         break;
@@ -465,18 +478,19 @@ export function applyAction(
         setDoor(user, walking);
         mark('', false, true);
         break;
-      case 'career-upgrade': {
-        if (!user.player.autoWorking || !profile.homePaidAt) {
-          message = '집에 들어가면 할 수 있어요.';
+      case 'walk-start':
+      case 'walk-end': {
+        if (!user.player.autoWorking) {
+          message = '집에 있을 때 산책을 시작하고 끝낼 수 있어요.';
           break;
         }
-        const upgraded = improveCareer(profile);
-        if (!upgraded.ok) {
-          message = upgraded.message;
-          break;
+        if (m.action === 'walk-start') {
+          beginWalk(profile, now);
+          mark('');
+        } else {
+          const done = endWalk(profile, now);
+          mark(done ? `${done.minutes}분 산책했어요. 경험치 +${done.xp}` : '');
         }
-        // Apply the new rate on the next payday without resetting the partial minute.
-        mark(upgraded.message);
         break;
       }
       case 'buy-pot': {
