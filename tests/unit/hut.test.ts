@@ -8,6 +8,7 @@ import {
   HUT_ACORNS,
   HUT_REWARD,
   HUT_SENSE,
+  HUT_SNAKE_SPEED,
   HUT_SNAKE_WAIT,
   type HutRun,
   MAZE_COLS,
@@ -20,6 +21,24 @@ import {
 } from '../../src/shared/hut';
 
 const seeds = Array.from({ length: 40 }, (_, i) => (i * 2654435761 + 7).toString(16).padStart(32, '0').slice(-32));
+const idle = { x: 0, y: 0 };
+
+function corridor(): HutRun {
+  const run = createHutRun(seeds[0]!);
+  run.maze = { cols: 7, rows: 1, open: Uint8Array.of(2, 10, 10, 10, 10, 10, 8) };
+  run.dens = [0, 6];
+  run.start = 0;
+  run.acorns = [];
+  run.time = HUT_SNAKE_WAIT;
+  run.player = { from: 6, to: 6, t: 0, face: { x: 1, y: 0 } };
+  return run;
+}
+
+function snakeSeparation(run: HutRun): number {
+  const a = moverPoint(run.maze, run.snakes[0]!);
+  const b = moverPoint(run.maze, run.snakes[1]!);
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
 
 /** Walks the Decko to a cell with held directions, a frame at a time. */
 function walkTo(run: HutRun, target: number, limit = 40): void {
@@ -41,6 +60,10 @@ test('every hut maze connects the door, both dens and three spread-out acorns', 
     expect(run.acorns).toHaveLength(HUT_ACORNS);
     for (const i of run.acorns) expect(dist[i]).toBeGreaterThanOrEqual(8);
     for (const den of run.dens) expect(dist[den]).toBeGreaterThan(0);
+    for (const den of run.dens) {
+      const fromDen = distances(run.maze, den);
+      for (const i of run.acorns) expect(fromDen[i]).toBeGreaterThanOrEqual(5);
+    }
     // Extra openings: a perfect maze would have exactly cells - 1 passages.
     let passages = 0;
     for (const bits of run.maze.open) passages += [1, 2, 4, 8].filter((b) => bits & b).length;
@@ -146,7 +169,7 @@ test('prowling snakes keep to their own half and never pick a spot next to an ac
         const spot = prowlSpot(run, n, luck);
         const x = spot % run.maze.cols;
         expect(n === 0 ? x < run.maze.cols / 2 : x >= run.maze.cols / 2).toBe(true);
-        expect(near.every((d) => d[spot]! >= PROWL_ACORN_GAP)).toBe(true);
+        expect(near.every((d) => d[spot]! > PROWL_ACORN_GAP)).toBe(true);
       }
   }
 });
@@ -190,4 +213,66 @@ test('the second hunter goes around its partner instead of trailing it', () => {
   // but it goes left around the ring to come at the Decko from the other side.
   expect(run.snakes[0]!.to).toBe(3);
   expect(run.snakes[1]!.to).toBe(0);
+});
+
+test('no-overlap-72: both snakes keep moving without overlapping in the generated hut', () => {
+  const run = createHutRun('no-overlap-72');
+  let minimumGap = Infinity;
+  const lateCells = run.snakes.map(() => new Set<number>());
+  for (let frame = 0; frame < 1500 && run.status === 'play'; frame++) {
+    stepHut(run, idle, 1 / 60);
+    minimumGap = Math.min(minimumGap, snakeSeparation(run));
+    const a = run.snakes[0]!;
+    const b = run.snakes[1]!;
+    expect([a.from, a.to].some((cell) => cell === b.from || cell === b.to)).toBe(false);
+    if (frame > 439) {
+      lateCells[0]!.add(a.from);
+      lateCells[1]!.add(b.from);
+    }
+  }
+  expect(minimumGap).toBeGreaterThanOrEqual(1 - 1e-9);
+  expect(run.status).toBe('caught');
+  expect(lateCells.every((cells) => cells.size > 4)).toBe(true);
+});
+
+test('in a straight tunnel the second hunter holds, then takes cleared ground without passing', () => {
+  const run = corridor();
+  const chaser = run.snakes[0]!;
+  const ambusher = run.snakes[1]!;
+  Object.assign(chaser, { from: 2, to: 2, t: 0, face: { x: 1, y: 0 } });
+  Object.assign(ambusher, { from: 1, to: 1, t: 0, face: { x: 1, y: 0 } });
+  let previousX = 1;
+  for (let frame = 0; frame < 90 && run.status === 'play'; frame++) {
+    stepHut(run, idle, 1 / 60);
+    const x = moverPoint(run.maze, ambusher).x;
+    expect(moverPoint(run.maze, chaser).x - x).toBeGreaterThanOrEqual(1 - 1e-9);
+    expect(Math.abs(x - previousX)).toBeLessThanOrEqual(HUT_SNAKE_SPEED / 60 + 1e-9);
+    if (frame < 24) expect(x).toBe(1);
+    previousX = x;
+  }
+  expect(run.snakes.every((s) => s.hunting)).toBe(true);
+  expect(run.status).toBe('caught');
+  expect(previousX).toBeGreaterThan(1);
+});
+
+test.each([
+  { from: 2, to: 1, dx: -1 },
+  { from: 1, to: 2, dx: 1 },
+])('a prowler yields to a hunter committed to $from→$to and moves when the edge clears', ({ from, to, dx }) => {
+  const run = corridor();
+  const prowler = run.snakes[0]!;
+  const hunter = run.snakes[1]!;
+  Object.assign(prowler, { from: 0, to: 0, t: 0, prowl: 2 });
+  Object.assign(hunter, { from, to, t: 0.5, face: { x: dx, y: 0 } });
+  stepHut(run, idle, 1 / 60);
+  expect(prowler.hunting).toBe(false);
+  expect(hunter.hunting).toBe(true);
+  expect(moverPoint(run.maze, prowler).x).toBe(0);
+  expect(moverPoint(run.maze, hunter).x).toBeCloseTo(1.5 + (dx * HUT_SNAKE_SPEED) / 60);
+  for (let frame = 0; frame < 90 && run.status === 'play'; frame++) {
+    stepHut(run, idle, 1 / 60);
+    expect(snakeSeparation(run)).toBeGreaterThanOrEqual(1 - 1e-9);
+  }
+  expect(run.status).toBe('caught');
+  expect(moverPoint(run.maze, prowler).x).toBeGreaterThan(0.5);
 });

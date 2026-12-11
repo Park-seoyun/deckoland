@@ -22,7 +22,7 @@ export const HUT_SNAKE_SPEED = HUT_PLAYER_SPEED * 0.85;
 export const HUT_SNAKE_WAIT = 3;
 /** Centre distance (in cells) at which a snake catches the Decko. */
 export const HUT_CATCH = 0.5;
-/** Prowling never ends this close (in path cells) to an acorn, so a snake cannot camp one. */
+/** Prowling stops stay beyond this path distance from remaining acorns. */
 export const PROWL_ACORN_GAP = 4;
 /** Path distance (in cells) within which a snake smells the Decko and gives chase; farther away it prowls. */
 export const HUT_SENSE = 5;
@@ -154,7 +154,7 @@ export function towards(
   avoid?: Dir,
   blocked: readonly number[] = [],
 ): Dir | null {
-  if (from === target) return null;
+  if (from === target || blocked.includes(target)) return null;
   const dist = distances(maze, target, blocked);
   let best: Dir | null = null;
   let bestDist = Infinity;
@@ -263,28 +263,33 @@ export function ambushTarget(maze: Maze, player: Mover, ahead = 3): number {
   return i;
 }
 
-/** Where a prowling snake heads next: somewhere in its own half of the hut, away from the acorns. */
-export function prowlSpot(run: HutRun, n: number, luck: number): number {
+/** Pick a reachable patrol stop outside the acorn radius, preferring the snake's own half. */
+export function prowlSpot(run: HutRun, n: number, luck: number, blocked: readonly number[] = []): number {
   const { maze } = run;
-  const mid = maze.cols / 2;
+  const from = run.snakes[n]!.from;
+  const reachable = distances(maze, from, blocked);
   const nearAcorn = run.acorns.map((i) => distances(maze, i));
+  const near = (i: number) => nearAcorn.some((d) => d[i]! >= 0 && d[i]! <= PROWL_ACORN_GAP);
   const spots: number[] = [];
-  for (let i = 0; i < maze.cols * maze.rows; i++) {
-    const x = i % maze.cols;
-    if ((n === 0 ? x >= mid : x < mid) || nearAcorn.some((d) => d[i]! < PROWL_ACORN_GAP)) continue;
-    spots.push(i);
+  const exits: number[] = [];
+  const needsExit = near(from);
+  for (let i = 0; i < reachable.length; i++) {
+    if (reachable[i]! <= 0 || near(i)) continue;
+    const left = i % maze.cols < maze.cols / 2;
+    if (left === (n === 0)) spots.push(i);
+    else if (needsExit) exits.push(i);
   }
-  return spots.length ? spots[luck % spots.length]! : (run.dens[n] ?? run.start);
+  const choices = spots.length ? spots : exits;
+  return choices.length ? choices[luck % choices.length]! : from;
 }
 
-/** For the second hunter when it would trail the first: the cell near the Decko farthest from its partner. */
-export function flankTarget(maze: Maze, toPlayer: Int16Array, partner: number, fallback: number): number {
-  const fromPartner = distances(maze, partner);
-  let best = fallback;
+/** The reachable flank near the Decko farthest from the leading hunter. */
+function flankTarget(toPlayer: Int16Array, fromPartner: Int16Array, reachable: Int16Array): number {
+  let best = -1;
   let score = -Infinity;
   for (let i = 0; i < toPlayer.length; i++) {
     const d = toPlayer[i]!;
-    if (d < 1 || d > 3) continue;
+    if (d < 1 || d > 3 || reachable[i]! < 0) continue;
     const s = fromPartner[i]! * 2 - d;
     if (s > score) {
       score = s;
@@ -292,6 +297,37 @@ export function flankTarget(maze: Maze, toPlayer: Int16Array, partner: number, f
     }
   }
   return best;
+}
+
+function snakeDirection(run: HutRun, n: number, target: number, toPlayer: Int16Array): Dir | null {
+  const { maze, player, snakes } = run;
+  const snake = snakes[n]!;
+  const partner = snakes[n === 0 ? 1 : 0];
+  // Both endpoints reserve the entire undirected edge, including the body between them.
+  // Read the live commitment at each departure, even if the other snake is only prowling.
+  const blocked = partner ? (partner.from === partner.to ? [partner.from] : [partner.from, partner.to]) : [];
+  const route = (goal: number) => towards(maze, snake.from, goal, snake.face, blocked);
+  if (!snake.hunting) {
+    const dir = route(snake.prowl);
+    if (dir) return dir;
+    const luck = (Math.imul(run.luck, 1103515245) + 12345) >>> 0;
+    const spot = prowlSpot(run, n, luck, blocked);
+    if (spot === snake.from) return null;
+    run.luck = luck;
+    snake.prowl = spot;
+    return route(spot);
+  }
+  if (snake.from === target) return null;
+  if (snake.role === 'chase') return route(target);
+  const fromPartner = partner?.hunting ? distances(maze, nearest(partner)) : null;
+  if (fromPartner && fromPartner[snake.from]! <= 4) {
+    // Go around the chaser or take a reachable flank. If neither exists, hold.
+    const direct = route(target);
+    if (direct) return direct;
+    const flank = flankTarget(toPlayer, fromPartner, distances(maze, snake.from, blocked));
+    return flank < 0 ? null : route(flank);
+  }
+  return toPlayer[snake.from]! <= 2 ? route(target) : (route(ambushTarget(maze, player)) ?? route(target));
 }
 
 /** One simulation step. `dir` is the held direction (axis-aligned, may be zero). */
@@ -328,41 +364,15 @@ export function stepHut(run: HutRun, dir: Dir, dt: number): HutRun {
     }
   }
   if (run.time < HUT_SNAKE_WAIT) return run;
-  const toPlayer = distances(maze, nearest(player));
-  run.snakes.forEach((snake, n) => {
-    const gap = toPlayer[nearest(snake)]!;
-    snake.hunting = gap <= HUT_SENSE;
-    if (!snake.hunting && snake.from === snake.prowl && snake.from === snake.to) {
-      run.luck = (Math.imul(run.luck, 1103515245) + 12345) >>> 0;
-      snake.prowl = prowlSpot(run, n, run.luck);
-    }
-  });
+  const target = nearest(player);
+  const toPlayer = distances(maze, target);
   for (const snake of run.snakes) {
     const gap = toPlayer[nearest(snake)]!;
-    const partner = run.snakes.find((s) => s !== snake && s.hunting);
-    // Two hunters must not trail each other: the second goes around its partner to close the other side.
-    const pincer =
-      snake.hunting &&
-      snake.role === 'ambush' &&
-      partner !== undefined &&
-      distances(maze, nearest(partner))[nearest(snake)]! <= 4;
-    const blocked = pincer && partner ? [partner.from, partner.to] : [];
-    const target = !snake.hunting
-      ? snake.prowl
-      : snake.role === 'chase' || gap <= 2 || pincer
-        ? nearest(player)
-        : ambushTarget(maze, player);
-    advance(
-      maze,
-      snake,
-      HUT_SNAKE_SPEED * dt,
-      () =>
-        towards(maze, snake.from, target, snake.face, blocked) ??
-        (pincer && partner
-          ? towards(maze, snake.from, flankTarget(maze, toPlayer, nearest(partner), target), snake.face)
-          : null) ??
-        towards(maze, snake.from, nearest(player), snake.face),
-    );
+    snake.hunting = gap >= 0 && gap <= HUT_SENSE;
+  }
+  for (let n = 0; n < run.snakes.length; n++) {
+    const snake = run.snakes[n]!;
+    advance(maze, snake, HUT_SNAKE_SPEED * dt, () => snakeDirection(run, n, target, toPlayer));
     const p = moverPoint(maze, snake);
     if (Math.hypot(p.x - here.x, p.y - here.y) < HUT_CATCH) {
       run.status = 'caught';
