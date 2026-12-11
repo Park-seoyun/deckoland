@@ -4,21 +4,21 @@ import { expect, type Page, test } from '@playwright/test';
 const seed = 'e9553817880e93a3b5c1113df5d3a0f5';
 const title = '눈 덮인 해안';
 
-async function openSavedIsland(page: Page) {
+async function openSavedIsland(page: Page, extra: Record<string, unknown> = {}) {
   const file = pathToFileURL('덱코랜드 - 플레이.html');
   file.search = '?test&intro';
   await page.clock.install({ time: new Date('2026-12-10T03:00:00Z') });
   await page.goto(file.href);
   await page.waitForFunction(() => document.getElementById('loading')!.hidden);
   await page.evaluate(
-    ({ seed, title }) => {
+    ({ seed, title, extra }) => {
       localStorage.setItem('deckoland-worlds', JSON.stringify({ [seed]: { id: seed, title, mode: 'solo' } }));
       localStorage.setItem(
         `deckoland-solo-${seed}`,
-        JSON.stringify({ name: '겨울 덱코', map: { version: 3, seed }, weather: 'clear', time: 'day' }),
+        JSON.stringify({ name: '겨울 덱코', map: { version: 3, seed }, weather: 'clear', time: 'day', ...extra }),
       );
     },
-    { seed, title },
+    { seed, title, extra },
   );
   await page.reload();
   await page.getByRole('button', { name: title, exact: true }).press('Enter');
@@ -128,4 +128,23 @@ test('a phone-sized touch walk makes the same small winter trail without coverin
   } finally {
     await context.close();
   }
+});
+
+test('riding the acorn cart through snow leaves two wheel ruts instead of footprints', async ({ page }, info) => {
+  await openSavedIsland(page, { pocket: { seeds: 12, saplings: 0, benches: 0, mats: 0, carts: 1 } });
+  await page.keyboard.press('b');
+  expect(await page.evaluate(() => window.deckoTest.get().riding)).toBe(true);
+  await page.keyboard.down('ArrowRight');
+  await expect.poll(() => page.evaluate(() => window.deckoTest.get().snowRuts)).toBeGreaterThanOrEqual(8);
+  await page.keyboard.up('ArrowRight');
+  expect(await page.evaluate(() => window.deckoTest.get().snowPrints)).toBe(0);
+  await page.screenshot({ path: info.outputPath('winter-cart-ruts.png'), animations: 'disabled' });
+
+  // Stepping off goes back to footprints, and both fade the same way.
+  await page.keyboard.press('b');
+  await page.keyboard.down('ArrowLeft');
+  await expect.poll(() => page.evaluate(() => window.deckoTest.get().snowPrints)).toBeGreaterThanOrEqual(3);
+  await page.keyboard.up('ArrowLeft');
+  await page.clock.fastForward(8000);
+  await expect.poll(() => page.evaluate(() => window.deckoTest.get())).toMatchObject({ snowPrints: 0, snowRuts: 0 });
 });
