@@ -7,7 +7,10 @@ import { connect as netConnect } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAX_PLAYERS } from '../../src/shared/content';
+import { SignJWT } from 'jose';
+import type { AccountState } from '../../src/shared/account';
+import { GROW_MS, MAX_PLAYERS } from '../../src/shared/content';
+import { FISH, type FishId } from '../../src/shared/fishing';
 import { cellAt, cellCenter, type GroundState } from '../../src/shared/gardening';
 import { loadLayout } from '../../src/shared/layout';
 import { houseMailbox, type Letter } from '../../src/shared/mail';
@@ -19,6 +22,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const tmp = await mkdtemp(path.join(tmpdir(), 'decko-wrangler-'));
 const staticFixture = path.join(tmp, 'assets');
 await mkdir(staticFixture);
+const sessionKey = 'test-fixture-never-use-this-in-production';
 const supplied = process.env.DECKO_TEST_ORIGIN;
 const port = Number(process.env.DECKO_TEST_PORT || 8896);
 const origin = supplied || `http://127.0.0.1:${port}`;
@@ -59,6 +63,12 @@ async function start(legacy = true): Promise<void> {
       staticFixture,
       '--ip',
       '127.0.0.1',
+      '--var',
+      'GOOGLE_CLIENT_ID:fixture.apps.googleusercontent.com',
+      '--var',
+      'GOOGLE_CLIENT_SECRET:fixture',
+      '--var',
+      `ACCOUNT_SESSION_KEY:${sessionKey}`,
       ...(legacy ? ['--var', 'KEEP_LEGACY_ISLANDS:1'] : []),
       '--port',
       String(port),
@@ -113,9 +123,11 @@ interface Welcome extends Inbox {
     kind: string;
     color: string;
     fish: number;
+    catches: Partial<Record<FishId, number>>;
     pocket: Pocket;
     coins: number;
     focusStarted: number;
+    career?: number;
     autoWorking?: boolean;
     roof: string;
   };
@@ -128,18 +140,30 @@ interface Welcome extends Inbox {
   messages: { text: string }[];
 }
 
-function connect(room: string, name: string, token: string | null, kind?: string, create = false, title?: string) {
+function connect(
+  room: string,
+  name: string,
+  token: string | null,
+  kind?: string,
+  create = false,
+  title?: string,
+  options: { cookie?: string; account?: boolean; resume?: boolean; extraHeaders?: Record<string, string> } = {},
+) {
   // Bun's WebSocket accepts a headers option (the DOM type only lists subprotocols).
   const ws = new WebSocket(`${origin.replace(/^http/, 'ws')}/village?room=${encodeURIComponent(room)}`, {
-    headers: { Origin: origin },
+    headers: { Origin: origin, ...(options.cookie ? { Cookie: options.cookie } : {}), ...options.extraHeaders },
   } as unknown as string[]);
   opened.push(ws);
   const inbox: Inbox[] = [];
   ws.addEventListener('error', () => {});
   ws.addEventListener('message', (event) => inbox.push(JSON.parse(String(event.data))));
   const send = (o: unknown) => ws.send(JSON.stringify(o));
-  const get = async <T extends Inbox>(type: string, where: (m: T) => boolean = () => true): Promise<T> => {
-    const deadline = Date.now() + 6500;
+  const get = async <T extends Inbox>(
+    type: string,
+    where: (m: T) => boolean = () => true,
+    timeout = 6500,
+  ): Promise<T> => {
+    const deadline = Date.now() + timeout;
     for (;;) {
       const i = inbox.findIndex((m) => m.type === type && where(m as T));
       if (i >= 0) return inbox.splice(i, 1)[0] as T;
@@ -147,7 +171,9 @@ function connect(room: string, name: string, token: string | null, kind?: string
       await wait(12);
     }
   };
-  ws.addEventListener('open', () => send({ type: 'join', room, name, token, kind, create, title }));
+  ws.addEventListener('open', () =>
+    send({ type: 'join', room, name, token, kind, create, title, account: options.account, resume: options.resume }),
+  );
   return {
     ws,
     inbox,
@@ -156,10 +182,11 @@ function connect(room: string, name: string, token: string | null, kind?: string
     move: (x: number, y: number) => send({ type: 'move', x, y }),
     action(id: string, action: string, extra: Record<string, unknown> = {}) {
       send({ type: 'action', id, action, ...extra });
-      return get<{ id: string; ok: boolean; self: Welcome['self'] & { fishing: { biteAt: number } | null } }>(
-        'result',
-        (m) => m.id === id,
-      );
+      return get<{
+        id: string;
+        ok: boolean;
+        self: Welcome['self'] & { fishing: { biteAt: number; species: FishId } | null };
+      }>('result', (m) => m.id === id);
     },
   };
 }
@@ -283,8 +310,12 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   const cast = await a.action('cast-pond', 'cast', water);
   expect(cast.ok).toBe(true);
   await wait(Math.max(0, cast.self.fishing!.biteAt - Date.now() + 45));
-  expect((await a.action('reel-south', 'reel')).self.fish).toBe(1);
-  expect((await a.action('reel-south', 'reel')).self.fish).toBe(1);
+  const caught = await a.action('reel-south', 'reel');
+  const species = cast.self.fishing!.species;
+  expect(FISH[species].water).toBe('pond');
+  expect(caught.self.fish).toBe(1);
+  expect(caught.self.catches[species]).toBe(1);
+  expect((await a.action('reel-south', 'reel')).self.catches[species]).toBe(1);
   expect((await a.action('reel-again', 'reel')).ok).toBe(false);
   b.send({ type: 'sync' });
   expect((await b.get<{ self: Welcome['self'] }>('state')).self.fish).toBe(0);
@@ -379,9 +410,11 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   expect(chat.id).toBe(A.id);
   expect(outside.inbox.some((x) => ['chat', 'world', 'presence', 'effect'].includes(x.type as string))).toBe(false);
 
-  // Focus hides interior coordinates from everyone else.
+  // The house hides interior coordinates from everyone else.
   a.move(448, 435);
-  expect((await a.action('focus', 'focus-start')).ok).toBe(true);
+  const enteredHome = Date.now();
+  const work = await a.action('home', 'home-enter');
+  expect(work.ok).toBe(true);
   const busy = await b.get<{ id: string; busy: boolean }>('presence', (m) => m.id === A.id && m.busy);
   expect(Object.hasOwn(busy, 'x')).toBe(false);
   expect(Object.hasOwn(busy, 'y')).toBe(false);
@@ -401,7 +434,12 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   a.send({ type: 'action', id: 'bad', action: 'wave', index: '3' });
   expect((await a.get<{ id: string; ok: boolean }>('result', (m) => m.id === 'bad')).ok).toBe(false);
 
-  await wait(5100);
+  // Simulate the game's sync at the minute mark; the dedicated alarm fixture below
+  // independently proves that a silent resident receives their income.
+  await wait(Math.max(0, 60_250 - (Date.now() - enteredHome)));
+  a.send({ type: 'sync' });
+  const payday = await a.get<{ self: Welcome['self'] }>('state', (m) => m.self.coins > work.self.coins);
+  expect(payday.self).toMatchObject({ coins: work.self.coins + 24, autoWorking: true });
   if (!supplied) {
     await stop();
     await start(); // everything below must survive a process restart
@@ -427,7 +465,8 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   expect(R.self.pocket.lanterns).toBe(A.self.pocket.lanterns - 1);
   expect(R.world.ground.objects[mailboxCell]?.kind).toBe('mailbox');
   expect(R.self.pocket.mailboxes).toBe(0);
-  expect(R.self.coins >= 10).toBe(true);
+  expect(R.self.coins).toBe(payday.self.coins);
+  expect(R.self.autoWorking).toBeUndefined();
   expect(R.world.plots[3]).toBe(garden.world.plots[3]);
   expect(kindAtTrail(R.world.ground)).toBe('path');
   expect(R.world.ground.objects[tree]?.picked).toBeGreaterThan(0);
@@ -435,10 +474,6 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
   expect(R.world.homes[0]!.roof).toBe('mint');
   expect(R.messages[0]?.text).toBe(chat.text);
 
-  // Coins keep accruing server-side until the session ends on its own.
-  const activeMs = Math.max(0, Date.now() - R.self.focusStarted);
-  if (!supplied && activeMs < 20_200) await wait(20_200 - activeMs);
-  expect((await again.action('stop', 'focus-stop')).ok).toBe(true);
   again.move(nearMailbox.x, nearMailbox.y);
   const pickedUp = await again.action('mailbox-pickup', 'tend', { op: 'lift-mailbox', index: mailboxCell });
   expect(pickedUp.ok).toBe(true);
@@ -458,6 +493,7 @@ test('village Durable Object: rules, persistence, recovery and isolation', async
     await mate.get('welcome');
     again.move(481, 603);
     mate.move(500, 601);
+    await wait(Math.max(0, garden.world.plots[3]! + GROW_MS + 20 - Date.now()));
     const harvesting = await Promise.all([
       again.action('harvest-a', 'harvest', { index: 3 }),
       mate.action('harvest-b', 'harvest', { index: 3 }),
@@ -572,6 +608,34 @@ test('idle presence and automatic work are live-only; entering requires the play
   expect(R.self.autoWorking).toBeUndefined();
   expect(R.self.coins).toBe(A.self.coins);
 }, 30_000);
+
+test('a connected resident earns once per minute and can permanently train without being ejected', async () => {
+  await start();
+  const room = randomUUID().replaceAll('-', '');
+  const player = connect(room, '일하는 주민', null, undefined, true);
+  const a: Welcome = await player.get('welcome');
+  expect((await player.action('home-start', 'home-enter')).self).toMatchObject({
+    coins: a.self.coins,
+    autoWorking: true,
+  });
+  expect((await player.action('poor', 'career-upgrade')).ok).toBe(false);
+  // No sync requests: the real Durable Object alarm must settle and notify by itself.
+  const paid = await player.get<{ self: Welcome['self'] }>('state', (m) => m.self.coins > a.self.coins, 125_000);
+  expect(paid.self).toMatchObject({ coins: a.self.coins + 24, autoWorking: true, focusStarted: 0 });
+  const upgrade = await player.action('training', 'career-upgrade');
+  expect(upgrade).toMatchObject({ ok: true, self: { coins: a.self.coins + 24 - 30, career: 1, autoWorking: true } });
+  expect(await player.action('training', 'career-upgrade')).toMatchObject({
+    ok: true,
+    self: { coins: upgrade.self.coins, career: 1 },
+  });
+  player.ws.close();
+  await closed(player.ws);
+  const resident = connect(room, '일하는 주민', a.token);
+  const rejoined: Welcome = await resident.get('welcome');
+  expect(rejoined.self).toMatchObject({ coins: upgrade.self.coins, career: 1, focusStarted: 0 });
+  expect(rejoined.self.autoWorking).toBeUndefined();
+  resident.ws.close();
+}, 140_000);
 
 afterAll(async () => {
   await stop();
@@ -689,4 +753,100 @@ test.skipIf(!!supplied)(
     expect(created.self.pocket).toMatchObject({ seeds: 12, benches: 0, rods: 0 });
   },
   60_000,
+);
+
+test.skipIf(!!supplied)(
+  'Google account shares multiple world records and links only a proven existing resident',
+  async () => {
+    await start();
+    const cookieFor = async (id: string) => {
+      const jwt = await new SignJWT({ sub: id })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setIssuer('deckoland')
+        .setAudience('session')
+        .setIssuedAt()
+        .setExpirationTime('5m')
+        .sign(new TextEncoder().encode(sessionKey));
+      return `deckoland-session=${jwt}`;
+    };
+    const accountCookie = await cookieFor('a'.repeat(64));
+    const secondCookie = await cookieFor('b'.repeat(64));
+    const account = (cookie?: string) =>
+      fetch(`${origin}/api/account`, { headers: cookie ? { Cookie: cookie } : {} }).then(
+        (r) => r.json() as Promise<AccountState>,
+      );
+    const first = randomUUID().replaceAll('-', '');
+    const second = randomUUID().replaceAll('-', '');
+    const guestRoom = randomUUID().replaceAll('-', '');
+    const oauth = await fetch(`${origin}/auth/google?room=${first}`, { redirect: 'manual' });
+    const redirect = new URL(oauth.headers.get('Location')!);
+    expect(redirect.hostname).toBe('accounts.google.com');
+    expect(redirect.searchParams.get('scope')).toBe('openid');
+    expect(redirect.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(oauth.headers.get('Set-Cookie')).toContain('HttpOnly');
+    const returned = await fetch(`${origin}/auth/google/callback?code=not-a-real-code&state=wrong`, {
+      redirect: 'manual',
+      headers: { Cookie: oauth.headers.get('Set-Cookie')!.split(';')[0]! },
+    });
+    expect(returned.headers.get('Location')).toBe(`${origin}/?login=failed`);
+    expect(await account()).toEqual({ available: true, signedIn: false, worlds: [] });
+    for (const [room, title] of [
+      [first, '첫 번째 정원'],
+      [second, '두 번째 정원'],
+    ] as const) {
+      const founder = connect(room, '주민', null, 'blue', true, title, { cookie: accountCookie, account: true });
+      const welcome = await founder.get<Welcome>('welcome');
+      expect(welcome.slot).toBe(0);
+      expect(welcome.token).toBeNull();
+      expect(await founder.get('google-linked')).toMatchObject({ linked: true });
+      const close = closed(founder.ws);
+      founder.ws.close();
+      await close;
+    }
+    const guest = connect(guestRoom, '기존 주민', null, 'green', true, '기존 정원');
+    const old = await guest.get<Welcome>('welcome');
+    expect(old.token).toBeTruthy();
+    guest.send({ type: 'google-link' });
+    await guest.get('google-linked', (message) => typeof message.error === 'string');
+    const close = closed(guest.ws);
+    guest.ws.close();
+    await close;
+    await wait(60);
+    const authenticatedGuest = connect(guestRoom, '기존 주민', old.token, undefined, false, undefined, {
+      cookie: accountCookie,
+    });
+    await authenticatedGuest.get<Welcome>('welcome');
+    authenticatedGuest.send({ type: 'google-link' });
+    await authenticatedGuest.get('google-linked', (message) => message.linked === true);
+    const guestClose = closed(authenticatedGuest.ws);
+    authenticatedGuest.ws.close();
+    await guestClose;
+    expect((await account(accountCookie)).worlds.map((entry) => entry.id).sort()).toEqual(
+      [first, second, guestRoom].sort(),
+    );
+    expect((await account(secondCookie)).worlds).toEqual([]);
+    const wrong = connect(guestRoom, '기존 주민', null, undefined, false, undefined, {
+      cookie: secondCookie,
+      account: true,
+      resume: true,
+    });
+    await wrong.get('error');
+    const forged = connect(guestRoom, '기존 주민', null, undefined, false, undefined, {
+      account: true,
+      resume: true,
+      extraHeaders: { 'x-deckoland-account': 'a'.repeat(64), 'x-deckoland-account-expiry': String(2 ** 40) },
+    });
+    await forged.get('error');
+    const resumed = connect(guestRoom, '새 기기', null, undefined, false, undefined, {
+      cookie: accountCookie,
+      account: true,
+      resume: true,
+    });
+    const sameResident = await resumed.get<Welcome>('welcome');
+    expect(sameResident.slot).toBe(old.slot);
+    expect(sameResident.self.name).toBe(old.self.name);
+    expect(sameResident.self.kind).toBe(old.self.kind);
+    expect(sameResident.self.pocket).toEqual(old.self.pocket);
+    expect(sameResident.self.coins).toBe(old.self.coins);
+  },
 );

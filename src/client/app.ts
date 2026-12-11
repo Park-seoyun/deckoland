@@ -11,7 +11,17 @@ import {
   POT_PRICE,
   STARTING_COINS,
 } from '../shared/content';
-import { CAST_RANGE, canCast, castLine, type Fishing, reelLine } from '../shared/fishing';
+import {
+  CAST_RANGE,
+  type Catches,
+  canCast,
+  castLine,
+  catchesSchema,
+  collectFish,
+  type Fishing,
+  fishingPhase,
+  reelLine,
+} from '../shared/fishing';
 import { needsPlacementSpace } from '../shared/furniture';
 import {
   cellAt,
@@ -25,6 +35,7 @@ import {
   type Tool,
   treeObject,
 } from '../shared/gardening';
+import { careerLevel, improveCareer, settleIncome } from '../shared/income';
 import { HARBOR } from '../shared/island';
 import { loadLayout } from '../shared/layout';
 import { houseMailbox, MAIL_REACH } from '../shared/mail';
@@ -60,7 +71,8 @@ export type ModalName =
   | 'mail';
 export type ActionKey =
   | 'rename'
-  | 'focus-start'
+  | 'home-enter'
+  | 'career-upgrade'
   | 'focus-stop'
   | 'auto-work-start'
   | 'auto-work-stop'
@@ -83,14 +95,16 @@ export interface SoloMessage {
 export interface Profile extends Identity {
   map?: MapRecipe;
   coins: number;
-  /** Epoch start of the current solo focus session, or 0. */
+  /** Legacy focus state; only old saves and the old wire format use these. */
   start: number;
   paid: number;
+  career: number;
   potted: boolean;
   bought: boolean;
   harvest: number;
   fruit: number;
   fish: number;
+  catches: Catches;
   fishing: Fishing | null;
   pocket: Pocket;
   ground: GroundState;
@@ -137,11 +151,13 @@ export const defaultProfile = (): Profile => ({
   coins: STARTING_COINS,
   start: 0,
   paid: 0,
+  career: 0,
   potted: false,
   bought: false,
   harvest: 0,
   fruit: 0,
   fish: 0,
+  catches: {},
   fishing: null,
   pocket: starterPocket(),
   ground: emptyGround(),
@@ -195,6 +211,7 @@ export class Game {
   target: { goal: Point; action: (() => void) | null } | null = null;
   idle: 'awake' | 'sleeping' | 'going-home' = 'awake';
   autoWorking = false;
+  private homePaidAt = 0;
   private idleSince = performance.now();
   friendChat = false;
   tool: Tool = 'hand';
@@ -215,6 +232,10 @@ export class Game {
   profileName = '';
   guestToken?: string;
   passkeySession?: string;
+  accountAvailable = false;
+  accountSignedIn = false;
+  accountJoined = false;
+  accountLinked = false;
   worldState: (WorldState & { serverNow?: number }) | null = null;
   onlineSelf: SelfState | null = null;
   clockSkew = 0;
@@ -263,6 +284,7 @@ export class Game {
     this.layout = next;
     this.refreshPlaces();
     this.fx = [];
+    this.fishingReel = undefined;
   }
 
   openSolo(id: string, title: string, identity?: Identity): boolean {
@@ -280,7 +302,9 @@ export class Game {
       ...this.view,
       ...identity,
       map: recipe,
+      career: careerLevel(other.career),
       fishing: null,
+      catches: catchesSchema.parse(other.catches),
       messages: Array.isArray(messages) ? messages.filter((m) => m?.who === '나' && typeof m.text === 'string') : [],
       pocket: upgrade ? keepExistingTools(inventory) : inventory,
       ground: loaded.success ? loaded.data : expandLegacyBeds(plots),
@@ -291,7 +315,15 @@ export class Game {
     this.useMap(this.state.map);
     if (this.gearMode) this.tool = 'hand';
     this.setSlot(0);
-    this.sync();
+    // One-time recovery for the former solo timer. No offline earnings for new rooms.
+    const start = this.state.start;
+    if (typeof start === 'number' && start > 0) {
+      const elapsed = Math.max(0, Math.min(Date.now() - start, FOCUS_MS));
+      const total = Math.floor(elapsed / COIN_EVERY_MS) * COINS_PER_TICK;
+      this.state.coins += Math.max(0, total - (Number(this.state.paid) || 0));
+    }
+    this.state.start = 0;
+    this.state.paid = 0;
     const saved = this.save();
     return this.library.remember({ mode: 'solo', id, title }) && saved;
   }
@@ -366,7 +398,7 @@ export class Game {
     this.resetIdle();
     if (this.distanceTo(door) > 24) return;
     if (this.netStatus === 'online') this.locationAction('auto-work-start');
-    else if (this.netStatus === 'solo') this.autoWorking = true;
+    else if (this.netStatus === 'solo') this.enterSoloHome();
   }
 
   /** Server time, corrected by the latest observed clock skew. */
@@ -412,6 +444,7 @@ export class Game {
     }
     for (const k of [
       'coins',
+      'career',
       'bought',
       'potted',
       'kind',
@@ -422,6 +455,7 @@ export class Game {
       'harvest',
       'fruit',
       'fish',
+      'catches',
       'fishing',
       'pocket',
     ] as const) {
@@ -476,7 +510,7 @@ export class Game {
     return true;
   }
 
-  /** Reports focus progress; online this is a keep-alive sync at most every 4.7 s. */
+  /** Syncs home income and other private state; online the server owns the clock. */
   sync(now = Date.now()): void {
     if (this.owner) {
       if (now - this.netTimer > 4700) {
@@ -485,25 +519,34 @@ export class Game {
       }
       return;
     }
-    if (!this.state.start) return;
-    const elapsed = Math.max(0, Math.min(now - this.state.start, FOCUS_MS));
-    const earned = Math.floor(elapsed / COIN_EVERY_MS) * COINS_PER_TICK;
-    let changed = false;
-    if (earned > this.state.paid) {
-      this.state.coins += earned - this.state.paid;
-      this.state.paid = earned;
-      changed = true;
-    }
-    if (elapsed >= FOCUS_MS) {
-      this.state.start = 0;
-      this.state.paid = 0;
-      changed = true;
-      this.notice('집중 끝! 코인을 받았어. 이제 마을로 나가 봐.');
-    }
-    if (changed) {
+    if (!this.autoWorking || !this.homePaidAt) return;
+    const next = settleIncome(this.state, this.homePaidAt, now);
+    if (next !== this.homePaidAt) {
+      this.homePaidAt = next;
       this.save();
-      this.publish(true);
     }
+  }
+
+  private enterSoloHome(): void {
+    this.cancelFishing();
+    this.p = this.layout.walking.arrival(this.places.home!);
+    this.autoWorking = true;
+    this.homePaidAt = this.worldNow();
+    this.route = [];
+    this.target = null;
+    this.friendChat = false;
+  }
+
+  improveCareer(): void {
+    if (!this.indoors) return;
+    if (this.owner) {
+      this.locationAction('career-upgrade');
+      return;
+    }
+    this.sync();
+    const upgrade = improveCareer(this.state);
+    if (upgrade.ok) this.save();
+    this.notice(upgrade.message);
   }
 
   /** Nearest labeled spot within reach, or null. */
@@ -564,6 +607,17 @@ export class Game {
       this.go(this.isClear(front.x, front.y) ? front : box, () => this.mailAction?.(slot));
     }
     return true;
+  }
+
+  /** Selecting the shop walks to its real door before opening the counter. */
+  visitShop(): void {
+    if (this.indoors || this.modal || this.arriving || this.friendChat) return;
+    const door = this.places.shop!;
+    const open = () => {
+      if (this.distanceTo(door) < 65) this.shopAction?.();
+    };
+    if (this.distanceTo(door) <= 32) open();
+    else this.go(door, open);
   }
 
   private distanceTo(q: Point): number {
@@ -715,6 +769,28 @@ export class Game {
     this.sound.beep(op === 'reap' || op === 'fruit' ? 570 : 330, 0.06);
   }
 
+  fishingReel?: { line: Fishing; caught: boolean; at: number };
+  private fishingSound?: string;
+
+  watchFishing(): void {
+    const line = this.state.fishing;
+    if (!line) {
+      this.fishingSound = undefined;
+      return;
+    }
+    const phase = fishingPhase(line, this.worldNow());
+    const key = `${line.biteAt}:${phase}`;
+    if (key === this.fishingSound) return;
+    this.fishingSound = key;
+    if (phase === 'bite') this.sound.beep(410, 0.11);
+    else if (phase === 'nibble') this.sound.beep(245, 0.055);
+  }
+
+  showReel(line: Fishing, caught: boolean): void {
+    this.fishingReel = { line, caught, at: this.t };
+    this.sound.beep(caught ? 650 : 255, 0.12);
+  }
+
   fishTarget(): Point | null {
     for (const d of [21, 36, 51, 70, 88]) {
       const p = { x: this.p.x + this.heading.x * d, y: this.p.y + this.heading.y * d };
@@ -725,6 +801,7 @@ export class Game {
 
   castAt(spot: Point): void {
     if (this.indoors || this.modal || this.state.fishing || !this.canEquip('rod')) return;
+    this.fishingReel = undefined;
     const { walking } = this.layout;
     if (!canCast(this.p, spot, walking)) {
       let closest: Point | null = null;
@@ -751,7 +828,6 @@ export class Game {
     this.vx = this.vy = 0;
     if (this.netStatus !== 'solo') return void this.locationAction('cast', { ...spot });
     this.state.fishing = castLine(this.p, spot, this.worldNow(), walking);
-    this.notice('입질을 기다려.');
   }
 
   reel(): void {
@@ -759,10 +835,10 @@ export class Game {
     if (!line) return;
     if (this.netStatus !== 'solo') return void this.locationAction('reel');
     this.state.fishing = null;
-    if (reelLine(this.p, line, this.worldNow(), this.layout.walking)) {
-      this.state.fish++;
-      this.burst(line.x, line.y, 'bloom');
-      this.notice('물고기를 잡았어.');
+    const caught = reelLine(this.p, line, this.worldNow(), this.layout.walking);
+    this.showReel(line, caught);
+    if (caught) {
+      this.notice(collectFish(this.state, line));
       this.save();
     } else this.notice('물고기를 놓쳤어.');
   }
@@ -773,12 +849,15 @@ export class Game {
     this.state.fishing = null;
   }
 
-  /** Explicit destinations (such as the focus button) do not use the equipped tool. */
+  /** Explicit destinations do not use the equipped tool. */
   act(key?: string | null): void {
     this.sync();
     if (this.autoWorking) {
       if (this.owner) this.locationAction('auto-work-stop');
-      else this.autoWorking = false;
+      else {
+        this.autoWorking = false;
+        this.homePaidAt = 0;
+      }
       this.resetIdle();
       return;
     }
@@ -809,27 +888,12 @@ export class Game {
     if (key === 'shop' && !this.state.start && this.shopAction) return void this.shopAction();
     if (this.owner) {
       if (this.state.start) return void this.locationAction('focus-stop');
-      if (key === 'home') return void this.locationAction('focus-start');
+      if (key === 'home') return void this.locationAction('home-enter');
       if (key === 'shop') return void this.locationAction('buy-pot');
       if (key === 'pot') return void this.locationAction('place-pot');
     }
-    if (this.state.start) {
-      this.state.start = 0;
-      this.state.paid = 0;
-      this.save();
-      this.publish(true);
-      this.notice('집중을 마쳤어.');
-    } else if (key === 'home') {
-      this.cancelFishing();
-      this.p = this.layout.walking.arrival(this.places.home!);
-      this.state.start = Date.now();
-      this.state.paid = 0;
-      this.route = [];
-      this.target = null;
-      this.friendChat = false;
-      this.save();
-      this.publish(true);
-      this.notice('집중을 시작했어.');
+    if (key === 'home') {
+      this.enterSoloHome();
     } else if (key === 'shop') {
       if (this.state.bought || this.state.potted) return void this.notice('이 시연의 화분은 한 개야.');
       if (this.state.coins < POT_PRICE) return void this.notice(`화분은 ${POT_PRICE}코인. 집에서 조금 일해 볼까?`);
@@ -893,6 +957,7 @@ export class Game {
   setSlot(n: number): void {
     this.resetIdle();
     this.autoWorking = false;
+    this.homePaidAt = 0;
     this.slot = Number.isInteger(n) && villageMap.homes[n] ? n : 0;
     this.places.home = { ...this.homePlace(this.slot), label: '내 집' };
     this.places.pot = { ...this.potPlace(this.slot), label: '화분 자리' };

@@ -9,7 +9,7 @@ import { type Point, villageMap } from '../../shared/village';
 import { BRIDGE_LANDING } from '../../shared/walkable';
 import { paintABridgeDeck, paintABridgeRail } from './a-bridge';
 import { paintGridIsland } from './a-grid-art';
-import { paintAHouse, paintAHouseShadow } from './a-house';
+import { paintAHouse, paintAHouseShadow, paintAShop } from './a-house';
 import { paintAPalm } from './a-palm';
 import { paintAShrub } from './a-surfaces';
 import { paintATree } from './a-trees';
@@ -475,6 +475,7 @@ function islandFloor(g: CanvasRenderingContext2D, box: Rect, turf: HTMLCanvasEle
 
 export class Landscape {
   private readonly floor: HTMLCanvasElement;
+  private readonly shopBox: Rect;
   private readonly surf: Surf;
   private readonly current: AWaterMotion | null;
   private readonly houses: Phaser.GameObjects.Image[] = [];
@@ -548,7 +549,11 @@ export class Landscape {
     const deck = BRIDGE_LANDING;
     if (grid) {
       const inset = 12;
-      const [left, right] = riverEdges(terrain.river, deck.y + deck.h / 2);
+      // Older rivers can flare inside the wider crossing. Keep both ends
+      // resting on land, even when their visible edge isn't a single straight line.
+      const banks = Array.from({ length: deck.h + 1 }, (_, offset) => riverEdges(terrain.river, deck.y + offset));
+      const left = Math.min(...banks.map(([left]) => left));
+      const right = Math.max(...banks.map(([, right]) => right));
       const x = deck.x - inset;
       const width = deck.w + inset * 2;
       const span = { left: left - x, right: right - x, width, depth: deck.h, inset };
@@ -685,9 +690,22 @@ export class Landscape {
     }
 
     const footprint = villageMap.blocks[3]!;
-    const shop = { x: footprint.x - 14, y: footprint.y - 57, w: footprint.w + 28, h: 162 };
+    // In A, align the shared facade's 25–166 span and foundation to the
+    // existing blocked lot, independently of the roof overhang and threshold.
+    const shopWidth = (footprint.w * 190) / (166 - 25);
+    const shop = grid
+      ? {
+          x: footprint.x - (shopWidth * 25) / 190,
+          y: footprint.y + footprint.h - (162 * 135) / 150,
+          w: shopWidth,
+          h: 162,
+        }
+      : { x: footprint.x - 14, y: footprint.y - 57, w: footprint.w + 28, h: 162 };
+    this.shopBox = shop;
+    const shopDoor = (villageMap.places.shop!.x - shop.x) / shop.w;
+    if (grid) this.add('village-shop-shadow', shop, -9987, paintAHouseShadow);
     this.add('village-shop', shop, footprint.y + footprint.h + 1, (g, w, h) =>
-      building(g, w, h, (villageMap.places.shop!.x - shop.x) / w, 'blue', true),
+      grid ? paintAShop(g, w, h, ROOFS.blue, shopDoor) : building(g, w, h, shopDoor, 'blue', true),
     );
     const exteriorBox = (position: Point): Rect => {
       const box = houseBox(position);
@@ -723,6 +741,18 @@ export class Landscape {
       this.houses[slot] = image;
       this.images.push(image);
     }
+  }
+
+  /** The painted building and its entrance, not the empty grass around its shadow. */
+  shopHit(point: Point): boolean {
+    const door = villageMap.places.shop!;
+    if (Math.abs(point.x - door.x) < 25 && Math.abs(point.y - door.y) < 27) return true;
+    const { x, y, w, h } = this.shopBox;
+    const nx = (point.x - x) / w;
+    const ny = (point.y - y) / h;
+    // Shrink the top of the hit region with the sides of the pitched roof.
+    const inset = ny < 0.47 ? 0.06 + ((0.47 - ny) / 0.32) * 0.18 : 0.12;
+    return ny >= 0.15 && ny <= 0.91 && nx >= inset && nx <= 1 - inset;
   }
 
   destroy(): void {

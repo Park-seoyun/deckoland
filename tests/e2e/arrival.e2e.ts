@@ -24,16 +24,26 @@ test('the ferry waits for the village and restores the same ticket after a faile
   await expect(page.locator('.hud')).toBeHidden();
   await page.screenshot({ path: info.outputPath('title-phone.png') });
 
-  let attempt = 0;
   let abort = () => {};
   const canAbort = new Promise<void>((resolve) => {
     abort = resolve;
   });
-  await page.routeWebSocket('**/village?room=*', async (ws) => {
-    if (++attempt === 1) {
-      await canAbort;
-      ws.close({ code: 1013, reason: 'test retry' });
-    } else ws.connectToServer();
+  // Intercept only the abandoned room, so the retry uses an actual unproxied socket.
+  await page.evaluate(() => {
+    const random = crypto.getRandomValues.bind(crypto);
+    let first = true;
+    crypto.getRandomValues = <T extends ArrayBufferView | null>(array: T): T => {
+      if (first && array instanceof Uint8Array && array.length === 16) {
+        first = false;
+        array.fill(221);
+        return array;
+      }
+      return random(array);
+    };
+  });
+  await page.routeWebSocket(`**/village?room=${'dd'.repeat(16)}`, async (ws) => {
+    await canAbort;
+    ws.close({ code: 1013, reason: 'test retry' });
   });
   await page.locator('#arrival-new').click();
   await page.locator('#world-name').fill('버드나무 마을');
@@ -75,9 +85,25 @@ test('the bag shows its actual item art and roof changes update the house previe
   await page.screenshot({ path: info.outputPath('bag.png'), animations: 'disabled' });
   await page.keyboard.press('Escape');
   await page.locator('#menuToggle').click();
-  await page.locator('#wardrobe').click();
+  await page.locator('#myDecko').click();
+  await page.locator('#deckoStyleTab').click();
   const before = await signature('#housePreview');
   await page.locator('#roof').selectOption('coral');
   expect(await signature('#housePreview')).not.toEqual(before);
   await page.screenshot({ path: info.outputPath('wardrobe.png'), animations: 'disabled' });
+});
+
+test('the picker offers a new shared village after the first one is saved @smoke', async ({ page }) => {
+  await page.goto('/?test&intro');
+  for (const title of ['버드나무 마을', '노을 마을']) {
+    await page.locator('#arrival-new').click();
+    await page.locator('#world-name').fill(title);
+    await page.locator('#arrival-name').fill('점박이');
+    await page.locator('#world-submit').click();
+    await expect(page.locator('#arrival')).toBeHidden();
+    await page.getByRole('button', { name: '메뉴', exact: true }).click();
+    await page.getByRole('button', { name: '월드 나가기', exact: true }).click();
+    await expect(page.getByRole('button', { name: `${title} 내가 만든 월드` })).toBeVisible();
+  }
+  await expect(page.locator('#worlds-shared .world-row')).toHaveCount(2);
 });

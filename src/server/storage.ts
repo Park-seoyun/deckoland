@@ -2,8 +2,9 @@
 // The whole village (plots, profiles, chat history) is one JSON row; migrations
 // are versioned so later schema changes can split account data from village data.
 import { z } from 'zod';
-import { fishingSchema } from '../shared/fishing';
+import { catchesSchema, fishingSchema } from '../shared/fishing';
 import { expandLegacyBeds, groundSchema } from '../shared/gardening';
+import { MAX_CAREER } from '../shared/income';
 import { mapRecipeSchema } from '../shared/map-recipe';
 import { pocketSchema, starterPocket } from '../shared/pocket';
 import { PLOT_COUNT } from '../shared/village';
@@ -50,6 +51,10 @@ const receiptSchema = z.object({ id: z.string(), ok: z.boolean(), message: z.str
 
 const profileSchema = z.object({
   hash: z.string(),
+  account: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   slot: z.number(),
   name: z.string(),
   passkey: z.object({ id: z.string(), userHandle: z.string(), publicKey: z.string(), counter: z.number() }).optional(),
@@ -65,11 +70,14 @@ const profileSchema = z.object({
   harvest: z.number(),
   fruit: z.number().default(0),
   fish: z.number().default(0),
+  catches: catchesSchema.default({}),
   pocket: pocketSchema.default(() => starterPocket()),
   fishing: fishingSchema.nullable().default(null),
   focusStarted: z.number(),
   busyUntil: z.number(),
   paid: z.number(),
+  career: z.number().int().min(0).max(MAX_CAREER).catch(0),
+  homePaidAt: z.number().int().nonnegative().catch(0),
   receipts: z.array(receiptSchema),
 });
 

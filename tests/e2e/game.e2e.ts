@@ -73,7 +73,8 @@ async function createSolo(page: Page, title: string, name: string): Promise<void
   await expect(page.locator('#arrival')).toBeHidden();
 }
 
-test('solo loop: walk, focus and restyle with real input', async ({ page }, testInfo) => {
+test('solo home: enter with real input, earn by the minute, train and leave @smoke', async ({ page }, testInfo) => {
+  await page.clock.install();
   await boot(page, '/?test');
   // Record the renderer used for the visual evidence.
   testInfo.annotations.push({ type: 'renderer', description: await page.evaluate(() => window.deckoTest.renderer()) });
@@ -82,27 +83,32 @@ test('solo loop: walk, focus and restyle with real input', async ({ page }, test
   expect((await page.evaluate(() => window.deckoTest.get().p)).x).toBeGreaterThan(start.x + 20);
 
   // Restyle through the drawer.
-  await openMenuItem(page, '#wardrobe');
+  await openMenuItem(page, '#myDecko');
+  await page.locator('#deckoStyleTab').click();
   await page.selectOption('#kind', 'blue');
   await page.selectOption('#accessory', 'leaf');
   await page.click('#saveStyle');
   await expect.poll(() => page.evaluate(() => window.deckoTest.get().kind)).toBe('blue');
   await expect(page.locator('#drawer')).toBeHidden();
 
-  // Focus at home pays coins and ends from the HUD button.
-  expect(
-    await page.evaluate(() => window.deckoTest.go(window.deckoTest.places.home!, () => window.deckoTest.act('home'))),
-  ).toBe(true);
-  await expect.poll(() => page.evaluate(() => window.deckoTest.get().start > 0)).toBe(true);
+  const coins = await page.evaluate(() => window.deckoTest.get().coins);
+  expect(await page.evaluate(() => window.deckoTest.go(window.deckoTest.places.home!))).toBe(true);
+  await page.waitForFunction(() => window.deckoTest.get().route === 0);
+  await expect(page.locator('#actionLabel')).toHaveText('집에 들어가기');
+  await page.keyboard.press('e');
   await expect(page.locator('#stage')).toHaveClass(/in-focus/);
-  await expect(page.locator('#timer')).toHaveText(/^[01]:\d\d$/);
-  await expect
-    .poll(() => page.evaluate(() => window.deckoTest.get().coins), { timeout: 12_000 })
-    .toBeGreaterThanOrEqual(10);
-  await page.waitForTimeout(1200);
-  await page.screenshot({ path: testInfo.outputPath('solo-focus.png') });
-  await page.click('#focus');
-  await expect.poll(() => page.evaluate(() => window.deckoTest.get().start)).toBe(0);
+  await expect(page.locator('#home-income')).toHaveText('1분마다 24코인');
+  await expect(page.locator('#focusRoom progress, #timer')).toHaveCount(0);
+  await expect(page.locator('#career-upgrade')).toBeDisabled();
+  await page.clock.fastForward(61_000);
+  await expect(page.locator('#home-wallet')).toHaveText(`보유 ${coins + 24}코인`);
+  await expect(page.locator('#focusRoom')).toBeVisible();
+  await page.getByRole('button', { name: '일 배우기 · 30코인' }).click();
+  await expect(page.locator('#home-income')).toHaveText('1분마다 30코인');
+  await page.clock.fastForward(60_000);
+  await expect(page.locator('#home-wallet')).toHaveText(`보유 ${coins + 24}코인`); // -30 upgrade +30 second minute.
+  await page.screenshot({ path: testInfo.outputPath('solo-home-income.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: '밖으로 나가기' }).click();
   await expect(page.locator('#stage')).not.toHaveClass(/in-focus/);
   // Back in the village, the earned balance shows beside chat without opening the menu.
   await expect(page.locator('#coinChip')).toBeVisible();
@@ -238,7 +244,7 @@ test('shared idle Decko walks home before showing work without coins or public c
       return s.idle === 'going-home' && s.p.x < from - 24;
     }, start.p.x);
     await expect(a.locator('#focusRoom')).toBeHidden();
-    await expect(a.locator('#focusStatus')).toHaveText('일하는 중');
+    await expect(a.locator('#focusStatus')).toHaveText('집에서 일하는 중');
     await expect(a.locator('#timer')).toBeHidden();
     await expect.poll(peer).toMatchObject({ busy: true, autoWorking: true, x: undefined, y: undefined });
     await a.clock.fastForward(61_000);
@@ -436,13 +442,17 @@ test('the minimap opens the island map, and shore fishing adds a saved fish to t
   });
   await page.getByRole('button', { name: '낚싯대' }).click();
   // Casting at water out of reach walks to the shore first. The bobber is interactive in the bite window.
+  const before = await page.evaluate(() => window.deckoTest.get().scale);
   await tapWorld(page, 510, 1350);
+  await expect.poll(() => page.evaluate(() => window.deckoTest.get().scale)).toBeGreaterThan(before * 1.04);
   await expect(page.locator('#actionLabel')).toHaveText('입질! 낚아채기', { timeout: 9000 });
   await page.screenshot({ path: testInfo.outputPath('shore-bite.png') });
   await page.keyboard.press('e');
   await page.keyboard.press('q');
   await expect(page.locator('#bagFish')).toHaveText('1');
-  await page.screenshot({ path: testInfo.outputPath('bag.png') });
+  await page.locator('#fishingJournal summary').click();
+  await expect(page.locator('#fishingCatches')).toContainText(/(고등어|넙치|참돔) · 바다/);
+  await page.screenshot({ path: testInfo.outputPath('fishing-journal.png') });
   await page.reload();
   await page.waitForFunction(() => window.deckoTest && document.getElementById('loading')!.hidden);
   await page.click('#bagButton');
@@ -454,10 +464,12 @@ test('shape changes preserve the dye, and dragging a Decko squishes its body wit
 }, testInfo) => {
   await boot(page, '/?test');
   await clearDay(page);
-  await openMenuItem(page, '#wardrobe');
-  await page.locator('#avatarColor').fill('#a64caf');
+  await openMenuItem(page, '#myDecko');
+  await page.locator('#deckoStyleTab').click();
+  await page.locator('#avatarColor summary').click();
+  await page.locator('#avatarColor-custom').fill('#a64caf');
   await page.selectOption('#kind', 'green');
-  await expect(page.locator('#avatarColor')).toHaveValue('#a64caf');
+  await expect(page.locator('#avatarColor-custom')).toHaveValue('#a64caf');
   await page.click('#saveStyle');
   await expect
     .poll(() => page.evaluate(() => window.deckoTest.get()))
@@ -576,7 +588,7 @@ test('first arrivals choose a Decko, create a space and join from its invitation
     await holdKey(host, 'd', 330);
     expect(await host.evaluate(() => window.deckoTest.get().p.x)).toBeGreaterThan(before + 10);
     await openMenuItem(host, '#worldSelect');
-    await expect(host.locator('#arrival-new')).toBeHidden();
+    await expect(host.locator('#arrival-new')).toBeVisible();
     await host.getByRole('button', { name: '강 너머 내가 만든 월드' }).click();
     await expect(host.locator('#arrival')).toBeHidden();
     expect(await host.evaluate(() => window.deckoTest.places.pond)).toEqual(sharedPond);
@@ -598,7 +610,7 @@ test('one owned village leaves invited villages available', async ({ browser, ba
     await host.fill('#world-name', '내 마을');
     const room = await enterShared(host, '풀잎', 'blue');
     await openMenuItem(host, '#worldSelect');
-    await expect(host.locator('#arrival-new')).toBeHidden();
+    await expect(host.locator('#arrival-new')).toBeVisible();
     await expect(host.locator('#arrival-solo')).toBeHidden();
     await host.getByRole('button', { name: '내 마을 내가 만든 월드' }).click();
     await expect(host.locator('#arrival')).toBeHidden();
@@ -840,7 +852,11 @@ test('short viewport: first arrival validation and plaza chat return keyboard fo
   await expect(page.getByRole('dialog', { name: '섬 지도' })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await openMenuItem(page, '[data-panel="menu"] [data-go="plaza"]');
+  await page.click('#menuToggle');
+  await expect(page.locator('[data-panel="menu"] [data-go]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.click('#mapButton');
+  await page.locator('[data-panel="map"] [data-go="plaza"]').click();
   await expect(page.locator('#actionLabel')).toHaveText('채팅 열기', { timeout: 15_000 });
   await page.keyboard.press('e');
   const close = page.locator('#chatClose');

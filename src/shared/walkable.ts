@@ -13,8 +13,16 @@ const homeFootprints = villageMap.homes.map((h) => houseFootprint(h.door));
 const allSlots = villageMap.homes.map((h) => h.slot);
 const shopFootprint = villageMap.blocks[3]!;
 const { width: WIDTH } = villageMap;
-// Reach the full padded east bank at the bridge's landing, rather than leave a narrow water gap.
-export const BRIDGE_LANDING = { ...villageMap.bridge, w: villageMap.bridge.w + 8 };
+// Widen around the existing centerline, inside the protected bridge site. Existing
+// paths, garden cells and terrain recipes keep their coordinates. The east lip
+// still reaches the full padded riverbank on the older layouts.
+const SHOULDER = 23;
+export const BRIDGE_LANDING = {
+  ...villageMap.bridge,
+  y: villageMap.bridge.y - SHOULDER,
+  w: villageMap.bridge.w + 8,
+  h: villageMap.bridge.h + SHOULDER * 2,
+};
 
 function insideFootprint(r: { x: number; y: number; w: number; h: number }, x: number, y: number): boolean {
   return (
@@ -36,17 +44,20 @@ export type Walkable = ReturnType<typeof createWalkable>;
 export function createWalkable({ shore, gardenShore, river, pond, roots, shrubs, grid }: Terrain) {
   const riverBounds = (y: number) => riverEdges(river, y);
 
-  function isWater(x: number, y: number): boolean {
-    if (grid)
-      return (
-        !grid.land.contains(x, y) ||
-        grid.pond.contains(x, y) ||
-        (grid.river.contains(x, y) && !inRect(BRIDGE_LANDING, x, y))
-      );
-    if (!onIsland(x, y, shore) || Math.hypot((x - pond.x) / pond.rx, (y - pond.y) / pond.ry) < 1) return true;
+  function waterAt(x: number, y: number): 'sea' | 'pond' | 'river' | null {
+    if (grid) {
+      if (!grid.land.contains(x, y)) return 'sea';
+      if (grid.pond.contains(x, y)) return 'pond';
+      if (grid.river.contains(x, y) && !inRect(BRIDGE_LANDING, x, y)) return 'river';
+      return null;
+    }
+    if (!onIsland(x, y, shore)) return 'sea';
+    if (Math.hypot((x - pond.x) / pond.rx, (y - pond.y) / pond.ry) < 1) return 'pond';
     const [left, right] = riverBounds(y);
-    return x > left - RIVER_PAD.left && x < right + RIVER_PAD.right && !inRect(BRIDGE_LANDING, x, y);
+    return x > left - RIVER_PAD.left && x < right + RIVER_PAD.right && !inRect(BRIDGE_LANDING, x, y) ? 'river' : null;
   }
+
+  const isWater = (x: number, y: number) => waterAt(x, y) !== null;
 
   /** With no slot list, also exclude future lots (used when reserving garden cells). */
   function clear(x: number, y: number, slots: readonly number[] = allSlots): boolean {
@@ -83,6 +94,7 @@ export function createWalkable({ shore, gardenShore, river, pond, roots, shrubs,
   return {
     riverBounds,
     isWater,
+    waterAt,
     clear,
     arrival,
     // Do not feed new western coastal cells into v1's existing vegetation/gardening recipe.

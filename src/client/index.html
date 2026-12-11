@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="theme-color" content="#314238" />
+    <meta name="theme-color" content="#244844" />
     <title>덱코랜드</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -81,10 +81,14 @@
       </div>
 
       <section id="focusRoom" class="focus-meter glass" hidden aria-labelledby="focusStatus">
-        <span class="overline" id="focusStatus" role="status">집중 중</span>
-        <span id="timer" aria-label="집중 남은 시간">1:00</span>
-        <progress id="focusProgress" aria-label="집중 진행률" max="1" value="0"></progress>
-        <button id="focus" class="world-chip primary-action" aria-keyshortcuts="E">집중 마치기</button>
+        <span class="overline" id="focusStatus">집에서 일하는 중</span>
+        <span id="home-wallet"></span>
+        <strong id="home-income"></strong>
+        <div id="home-career">
+          <button id="career-upgrade" type="button" class="hudbtn" aria-describedby="career-preview"></button>
+          <small id="career-preview"></small>
+        </div>
+        <button id="focus" type="button" class="world-chip primary-action" aria-keyshortcuts="E">밖으로 나가기</button>
       </section>
 
       <dialog id="arrival" aria-labelledby="arrival-title">
@@ -101,7 +105,14 @@
               <button type="button" class="hudbtn green" id="arrival-solo">내 마을 만들기</button>
             </section>
             <section id="worlds-shared-section" aria-labelledby="worlds-shared-title">
-              <h2 id="worlds-shared-title">내 마을과 방문한 마을</h2>
+              <section id="world-account" hidden aria-labelledby="world-account-title">
+                <h2 id="world-account-title">Google에 저장된 마을</h2>
+                <ul id="worlds-account" class="world-list" hidden></ul>
+                <p id="account-help" class="form-status"></p>
+                <button type="button" class="hudbtn" id="account-sign-in">Google로 로그인</button>
+                <button type="button" class="textbtn" id="account-sign-out" hidden>로그아웃</button>
+              </section>
+              <h2 id="worlds-shared-title">이 브라우저에 저장된 마을</h2>
               <ul id="worlds-shared" class="world-list" hidden></ul>
               <button type="button" class="hudbtn green" id="arrival-new">내 마을 만들기</button>
               <form id="arrival-invite">
@@ -126,7 +137,7 @@
               <legend>형태</legend>
               <div class="avatar-options" id="arrival-avatars"></div>
             </fieldset>
-            <label class="dye-row" for="arrival-color">색상 <input type="color" id="arrival-color" value="#df6351" /></label>
+            <div id="arrival-color"></div>
             <button class="hudbtn green" id="world-submit">마을 만들기</button>
             <button type="button" class="textbtn" id="arrival-back">← 마을 목록</button>
           </form>
@@ -152,17 +163,9 @@
           <div data-panel="menu" hidden>
             <h2 id="currentWorld">마을 메뉴</h2>
             <div class="menu-summary"><span id="netState">혼자 월드</span><span>코인 <b id="wallet">8</b></span></div>
-            <nav class="menu-places" aria-label="걸어서 이동">
-              <button data-go="home">내 집</button>
-              <button data-go="farm">들판</button>
-              <button data-go="plaza">광장</button>
-              <button data-go="trail">과수원</button>
-              <button data-go="harbor">선착장</button>
-            </nav>
             <div class="menu-actions">
               <button id="residents" hidden>주민 <span id="spaceCount"></span></button>
               <button id="worldSelect">월드 나가기</button>
-              <button id="wardrobe">꾸미기</button>
               <button id="myDecko">내 덱코</button>
               <button id="settings">설정</button>
             </div>
@@ -215,7 +218,7 @@
             <h2>상점</h2>
             <p class="shop-wallet">가진 코인 <b id="shopCoins">0</b></p>
             <ul id="shopItems" class="shop-items" aria-label="파는 물건"></ul>
-            <p class="shop-hint">산 물건은 가방(Q)에 들어가요. 코인은 집에서 집중하면 모여요.</p>
+            <p class="shop-hint">산 물건은 가방(Q)에 들어가요. 집에서 일하면 1분마다 코인이 들어와요.</p>
           </div>
 
           <div data-panel="bag" hidden>
@@ -239,10 +242,20 @@
                 <div><dt>물고기</dt><dd id="bagFish">0</dd></div>
               </dl>
             </div>
+            <details id="fishingJournal" class="fishing-journal" hidden>
+              <summary><span>낚시 수첩</span><span id="fishingJournalCount"></span></summary>
+              <ul id="fishingCatches" aria-label="잡은 물고기"></ul>
+            </details>
           </div>
 
-          <div data-panel="style" hidden>
-            <h2>덱코와 내 집 꾸미기</h2>
+          <section id="deckoPanelHeading" hidden>
+            <h2>내 덱코</h2>
+            <div class="decko-sections" role="group" aria-label="내 덱코 보기">
+              <button id="deckoIdentityTab" type="button" aria-pressed="true" aria-controls="deckoIdentityPanel">이름과 계정</button>
+              <button id="deckoStyleTab" type="button" aria-pressed="false" aria-controls="deckoStylePanel">꾸미기</button>
+            </div>
+          </section>
+          <div data-panel="style" id="deckoStylePanel" hidden>
             <div class="style-preview">
               <figure><canvas id="portrait" width="160" height="125" aria-hidden="true"></canvas><figcaption>내 덱코</figcaption></figure>
               <figure><canvas id="housePreview" width="240" height="150" aria-hidden="true"></canvas><figcaption>우리 집 앞</figcaption></figure>
@@ -251,10 +264,6 @@
               <label>
                 형태
                 <select id="kind"><option value="red">둥근형</option><option value="yellow">물결형</option><option value="blue">긴형</option><option value="green">납작형</option></select>
-              </label>
-              <label>
-                색상
-                <input type="color" id="avatarColor" value="#df6351" />
               </label>
               <label>
                 소품
@@ -269,11 +278,11 @@
                 <select id="decor"><option value="none">기본</option><option value="lamp">작은 등</option><option value="planter">꽃화분</option></select>
               </label>
             </div>
+            <div id="avatarColor"></div>
             <button class="hudbtn green" id="saveStyle">꾸미기 적용</button>
           </div>
 
-          <div data-panel="profile" hidden>
-            <h2>내 덱코</h2>
+          <div data-panel="profile" id="deckoIdentityPanel" hidden>
             <form class="stack" id="renameForm">
               <label for="profileName">이름</label>
               <div class="invite-entry">
@@ -285,6 +294,8 @@
             <section id="profilePasskey" aria-labelledby="passkeyTitle" hidden>
               <h3 id="passkeyTitle">다른 기기에서 이어하기</h3>
               <p id="passkeyHelp"></p>
+              <button class="hudbtn" id="profileGoogle" type="button" hidden>Google 계정에 연결</button>
+              <p id="profileGoogleStatus" class="form-status" role="status"></p>
               <div class="passkey-actions">
                 <button class="hudbtn" type="button" id="copyProfileInvite" hidden>초대 링크 복사</button>
                 <button class="hudbtn" type="button" id="registerPasskey">패스키 등록</button>

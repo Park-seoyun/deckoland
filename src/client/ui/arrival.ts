@@ -1,10 +1,13 @@
+import type { AccountState } from '../../shared/account';
 import { avatarColor, SHAPE_NAMES } from '../../shared/avatar';
 import { PLAYABLE_DECKOS, ROOM_PATTERN, WORLD_TITLE_MAX_LENGTH } from '../../shared/content';
+import { googleSignIn, offlineAccount, readAccount } from '../account';
 import type { Game } from '../app';
 import { connect, type NetHooks } from '../net';
 import { canUsePasskeys } from '../passkeys';
 import type { PropsPainter } from '../render/props';
 import { type Identity, LEGACY_SOLO, newWorldId } from '../world-library';
+import { deckoColor } from './decko-color';
 import { buttonEl, el, inputEl } from './dom';
 
 export function inviteCode(raw: string): string {
@@ -40,7 +43,7 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   const name = inputEl('arrival-name');
   const title = inputEl('world-name');
   const code = inputEl('arrival-code');
-  const dye = inputEl('arrival-color');
+  const dye = deckoColor(el('arrival-color'), repaint);
   const status = el('arrival-status');
   const crossing = el('crossing');
   const content = ticket.querySelector<HTMLElement>('.arrival-content')!;
@@ -50,6 +53,9 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   let arriveByBoat = false;
   let task: Task | null = null;
   let retryFocus: HTMLElement | null = null;
+  let account: AccountState = offlineAccount;
+  let accountRequest = 0;
+  let pendingAccount: Promise<void> | null = null;
 
   function repaint(): void {
     for (const option of options.querySelectorAll<HTMLInputElement>('input')) {
@@ -95,21 +101,26 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
     },
   };
 
-  function join(room: string, identity: Pick<Identity, 'name'> & Partial<Identity>, title?: string): void {
+  function join(
+    room: string,
+    identity: Pick<Identity, 'name'> & Partial<Identity>,
+    title?: string,
+    useAccount = false,
+    accountResume = false,
+  ): void {
     retryFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     el('crossing-destination').textContent = title || game.library.shared(room)?.title || '덱코랜드';
     setBusy(true);
     content.inert = true;
     crossing.hidden = false;
-    connect(game, room, identity.name, networkHooks, { ...identity, title, arriveByBoat });
+    connect(game, room, identity.name, networkHooks, { ...identity, title, arriveByBoat, useAccount, accountResume });
   }
 
   function drawLibrary(): void {
-    const ownVillage = game.library.hasOwnVillage();
     const soloWorlds = game.library.entries().some((entry) => entry.mode === 'solo');
     el('worlds-solo-section').hidden = __BUILD_TARGET__ !== 'solo' && !soloWorlds;
-    buttonEl('arrival-solo').hidden = __BUILD_TARGET__ !== 'solo' || ownVillage;
-    buttonEl('arrival-new').hidden = ownVillage;
+    buttonEl('arrival-solo').hidden = __BUILD_TARGET__ !== 'solo';
+    buttonEl('arrival-new').hidden = __BUILD_TARGET__ === 'solo';
     el('worlds-solo-title').hidden = !soloWorlds;
     el('worlds-shared-title').hidden = !game.library.entries().some((entry) => entry.mode === 'shared');
     for (const mode of ['solo', 'shared'] as const) {
@@ -146,6 +157,67 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
     }
   }
 
+  function drawAccount(): void {
+    el('world-account').hidden = !account.available;
+    buttonEl('arrival-resume').textContent = account.available ? '예전에 등록한 패스키로 복구' : '패스키로 이어하기';
+    buttonEl('account-sign-in').hidden = account.signedIn;
+    buttonEl('account-sign-out').hidden = !account.signedIn;
+    el('account-help').textContent = !account.signedIn
+      ? '다른 기기에서도 같은 마을을 이어갈 수 있어.'
+      : !account.worlds.length
+        ? '새 마을을 만들거나, 기존 마을에서 내 덱코를 Google 계정에 연결해 봐.'
+        : '';
+    const list = el('worlds-account');
+    list.hidden = !account.worlds.length;
+    list.replaceChildren();
+    for (const entry of account.worlds) {
+      const li = document.createElement('li');
+      const button = document.createElement('button');
+      button.className = 'world-row';
+      const label = document.createElement('strong');
+      label.textContent = entry.title;
+      const role = document.createElement('span');
+      role.textContent = entry.founder ? '내가 만든 마을' : '참가한 마을';
+      button.append(label, role);
+      button.onclick = () => join(entry.id, { name: entry.name }, undefined, true, true);
+      li.append(button);
+      list.append(li);
+    }
+  }
+
+  async function refreshAccount(): Promise<void> {
+    const current = ++accountRequest;
+    const latest = await readAccount();
+    if (current !== accountRequest) return;
+    account = latest;
+    game.accountAvailable = account.available;
+    game.accountSignedIn = account.signedIn;
+    if (!busy && !library.hidden) drawAccount();
+  }
+
+  function enterInvite(room: string): boolean {
+    const entry = account.worlds.find((world) => world.id === room);
+    if (!entry) return false;
+    join(room, { name: entry.name }, undefined, true, true);
+    return true;
+  }
+
+  buttonEl('account-sign-in').onclick = () => googleSignIn(inviteCode(code.value));
+  buttonEl('account-sign-out').onclick = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const response = await fetch('/auth/logout', { method: 'POST' });
+      if (!response.ok) throw new Error('logout');
+      await refreshAccount();
+      setBusy(false);
+      drawAccount();
+      buttonEl('account-sign-in').focus();
+    } catch {
+      setBusy(false, '로그아웃하지 못했어. 다시 시도해 줘.');
+    }
+  };
+
   function showLibrary(focus?: HTMLElement): void {
     arriveByBoat = false;
     task = null;
@@ -158,6 +230,7 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
     drawLibrary();
     setBusy(false);
     if (!ticket.open) ticket.showModal();
+    if (__BUILD_TARGET__ === 'web') pendingAccount = refreshAccount();
     (focus && !focus.hidden
       ? focus
       : (library.querySelector<HTMLButtonElement>('.world-row') ??
@@ -166,9 +239,8 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   }
 
   function configure(next: Task): void {
-    if (next.mode !== 'join' && game.library.hasOwnVillage()) {
-      showLibrary();
-      status.textContent = '이미 내 마을이 있어. 목록에서 다시 들어갈 수 있어.';
+    if (next.mode === 'shared' && account.available && !account.signedIn) {
+      googleSignIn();
       return;
     }
     task = next;
@@ -183,7 +255,7 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
     title.value = '';
     name.value = identity?.name ?? '';
     name.setCustomValidity('');
-    dye.value = avatarColor(identity?.color, identity?.kind ?? 'red');
+    dye.reset(avatarColor(identity?.color, identity?.kind ?? 'red'));
     const radios = [...options.querySelectorAll<HTMLInputElement>('input')];
     (radios.find((option) => option.value === identity?.kind) ?? radios[0])!.checked = true;
     repaint();
@@ -231,7 +303,6 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   });
   name.addEventListener('input', () => name.setCustomValidity(''));
   title.addEventListener('input', () => title.setCustomValidity(''));
-  dye.oninput = repaint;
   code.addEventListener('input', () => {
     code.removeAttribute('aria-invalid');
     status.textContent = '';
@@ -239,11 +310,6 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!task || busy) return;
-    if (task.mode !== 'join' && game.library.hasOwnVillage()) {
-      showLibrary();
-      status.textContent = '이미 내 마을이 있어. 목록에서 다시 들어갈 수 있어.';
-      return;
-    }
     const player = name.value.trim();
     const worldName = title.value.trim();
     if (!player) {
@@ -261,12 +327,14 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
       const saved = game.openSolo(newWorldId(), worldName, identity);
       finish();
       if (!saved) game.notice('이 브라우저에 월드를 저장하지 못했어.');
-    } else if (task.mode === 'shared') join(newWorldId(), identity, worldName);
-    else if (task.mode === 'join') join(task.room, identity);
+    } else if (task.mode === 'shared') join(newWorldId(), identity, worldName, account.signedIn);
+    else if (task.mode === 'join') join(task.room, identity, undefined, account.signedIn);
   });
-  el('arrival-invite').addEventListener('submit', (event) => {
+  el('arrival-invite').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (busy || __BUILD_TARGET__ === 'solo') return;
+    await pendingAccount;
+    if (busy || library.hidden || !ticket.open) return;
     const room = inviteCode(code.value);
     if (!room) {
       code.setAttribute('aria-invalid', 'true');
@@ -274,13 +342,17 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
       code.focus();
       return;
     }
+    if (enterInvite(room)) return;
     const saved = game.library.shared(room);
     if (saved?.token) join(room, { name: saved.name });
     else if (saved) showPasskey(room, buttonEl('arrival-join'));
     else configure({ mode: 'join', room });
   });
   buttonEl('arrival-solo').onclick = () => configure({ mode: 'solo' });
-  buttonEl('arrival-new').onclick = () => configure({ mode: 'shared' });
+  buttonEl('arrival-new').onclick = async () => {
+    await pendingAccount;
+    if (!busy && !library.hidden && ticket.open) configure({ mode: 'shared' });
+  };
   buttonEl('arrival-back').onclick = () =>
     showLibrary(task?.mode === 'join' ? code : buttonEl(task?.mode === 'solo' ? 'arrival-solo' : 'arrival-new'));
 
@@ -289,10 +361,11 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
     visit(room: string) {
       showLibrary();
       arriveByBoat = true;
+      if (enterInvite(room)) return;
       const saved = game.library.shared(room);
       if (saved?.token) join(room, { name: saved.name });
       else if (saved) showPasskey(room);
-      else if (game.library.identity) join(room, game.library.identity);
+      else if (game.library.identity) join(room, game.library.identity, undefined, account.signedIn);
       else configure({ mode: 'join', room });
     },
     ready() {
@@ -322,6 +395,10 @@ export function arrival(game: Game, painter: PropsPainter, enterWorld: () => voi
       }
       if (invited) code.value = invited;
       showLibrary(invited ? buttonEl('arrival-join') : undefined);
+      if (params.has('login')) {
+        status.textContent = 'Google 로그인에 실패했어. 다시 시도해 줘.';
+        history.replaceState(null, '', location.pathname + location.hash);
+      }
     },
   };
 }
