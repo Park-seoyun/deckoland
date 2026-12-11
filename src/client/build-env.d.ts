@@ -47,6 +47,7 @@ interface DeckoTestSnapshot {
   riding: boolean;
   pet: boolean;
   xp: number;
+  hunger: number;
   inHut: { status: 'play' | 'caught' | 'escaped'; acorns: number; cell: number } | null;
   inClimb: { status: 'play' | 'done'; y: number; rest: number; vine: boolean } | null;
   friends: { id: string; slot: number; x: number; y: number; mode: string; visible: boolean }[];

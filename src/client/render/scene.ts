@@ -4,6 +4,7 @@ import Phaser from 'phaser';
 import { avatarColor } from '../../shared/avatar';
 import { CLIMB_COURSE, CLIMB_NPC, CLIMB_REWARD, stepClimb } from '../../shared/climb';
 import { CART_SPEED } from '../../shared/content';
+import { CELL_H, CELL_W, cellCenter } from '../../shared/grid';
 import { HUT_ACORNS, stepHut } from '../../shared/hut';
 import { HARBOR, HARBOR_BOAT } from '../../shared/island';
 import { houseMailbox } from '../../shared/mail';
@@ -105,6 +106,8 @@ export class VillageScene extends Phaser.Scene {
   private snapView = true;
   private density = 1;
   private garden!: GardenPainter;
+  private outdoorHighlight!: Phaser.GameObjects.Graphics;
+  private outdoorKey = '';
   private art!: ActorArt;
   private grab: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   /** App window: the Decko sitting at its desk can be dragged out of the window to go for a walk. */
@@ -331,6 +334,7 @@ export class VillageScene extends Phaser.Scene {
       return this.textures.exists(texture) ? (this.textures.get(texture).getSourceImage() as HTMLCanvasElement) : null;
     });
     this.garden = new GardenPainter(this);
+    this.outdoorHighlight = this.add.graphics().setDepth(FOCUS_DEPTH - 2);
     this.postboxes = villageMap.homes.map((home) => {
       const box = houseMailbox(home.door);
       return this.add
@@ -410,6 +414,7 @@ export class VillageScene extends Phaser.Scene {
         this.grab ||
         this.app.tool !== 'hand' ||
         this.app.farmSelection ||
+        this.app.outdoorMode ||
         this.app.indoors ||
         this.app.arriving ||
         this.app.modal ||
@@ -570,6 +575,7 @@ export class VillageScene extends Phaser.Scene {
   private tap(g: Point): void {
     const game = this.app;
     if (game.modal || game.indoors || game.arriving) return;
+    if (game.outdoorMode) return void game.tapLand(g);
     if (
       g.x >= HARBOR_BOAT.x &&
       g.x <= HARBOR_BOAT.x + HARBOR_BOAT.w &&
@@ -775,6 +781,7 @@ export class VillageScene extends Phaser.Scene {
     dt = 0,
     riding = false,
     pet = false,
+    lift = 0,
   ): void {
     const a = this.actor(id);
     const ground = y;
@@ -823,6 +830,7 @@ export class VillageScene extends Phaser.Scene {
       x += CART_SEAT.x * (a.left ? -1 : 1);
       y = ground + CART_SEAT.y;
     }
+    y -= lift;
     const origin = actorFoot(s, a.left);
     const faceY = y + h * spring * 0.51;
     a.shadow
@@ -986,6 +994,9 @@ export class VillageScene extends Phaser.Scene {
     const game = this.app;
     const { x: fromX, y: fromY } = game.p;
     const speed = SPEED * (game.riding ? CART_SPEED : 1);
+    const elevation = game.elevationMovement();
+    if (elevation && (x || y))
+      game.heading = Math.abs(x) >= Math.abs(y) ? { x: Math.sign(x), y: 0 } : { x: 0, y: Math.sign(y) };
     let dx = x;
     let dy = y;
     const next = game.route[0];
@@ -993,7 +1004,10 @@ export class VillageScene extends Phaser.Scene {
     if (!x && !y && next) {
       dx = next.x - game.p.x;
       dy = next.y - game.p.y;
-      if (Math.hypot(dx, dy) < speed * dt + 1.6 && visibleLine(game.p, next, (a, b) => game.isClear(a, b))) {
+      if (
+        Math.hypot(dx, dy) < speed * dt + 1.6 &&
+        (elevation?.segment(game.p, next) ?? visibleLine(game.p, next, (a, b) => game.isClear(a, b)))
+      ) {
         game.p = { ...next };
         game.route.shift();
         if (!game.route.length) {
@@ -1020,7 +1034,13 @@ export class VillageScene extends Phaser.Scene {
     const along = game.vx * dt * brush;
     const down = game.vy * dt * brush;
     const beforeMove = game.p;
-    const { hit, ...position } = moveAgainstObstacles(beforeMove, along, down, (a, b) => game.isClear(a, b));
+    const { hit, ...position } = moveAgainstObstacles(
+      beforeMove,
+      along,
+      down,
+      (a, b) => game.isClear(a, b),
+      elevation?.segment,
+    );
     game.p.x = position.x;
     game.p.y = position.y;
     this.lastMoveHit = hit;
@@ -1120,6 +1140,7 @@ export class VillageScene extends Phaser.Scene {
       !game.modal &&
       !game.friendChat &&
       !this.grab &&
+      !game.jumpPending &&
       game.idle !== 'sleeping'
     ) {
       const right = +(input.keys.has('d') || input.keys.has('arrowright'));
@@ -1143,7 +1164,7 @@ export class VillageScene extends Phaser.Scene {
       game.sound.beep(125, 0.04);
     }
 
-    const quiet = this.quiet();
+    const quiet = game.arriving || this.quiet();
     if (!quiet && this.lastMoveHit && this.wallGap > 0.095 && this.bumpAge > 0.2) {
       this.bumpAge = 0;
       this.bumpDirection = Math.abs(game.heading.x) > 0.3 ? game.heading.x : 0;
@@ -1214,6 +1235,42 @@ export class VillageScene extends Phaser.Scene {
     }
   }
 
+  private paintOutdoor(): void {
+    const game = this.app;
+    const g = this.outdoorHighlight;
+    const target = !game.indoors && !game.modal && !game.arriving ? game.outdoorTarget() : undefined;
+    if (!target) {
+      if (this.outdoorKey) g.clear().setVisible(false);
+      this.outdoorKey = '';
+      return;
+    }
+    const stock = target.item && game.state.pocket.outdoor?.[target.item.id];
+    const peerTick = game.netStatus === 'solo' ? 0 : Math.floor(game.t * 8);
+    const key = `${target.index}:${target.op}:${target.item?.id}:${target.item?.rotation}:${Math.round(game.p.x)}:${Math.round(game.p.y)}:${game.worldState?.rev}:${stock}:${peerTick}`;
+    if (key === this.outdoorKey) return;
+    this.outdoorKey = key;
+    g.clear().setVisible(true);
+    const error = game.outdoorFeedback(target);
+    const color = error ? 0xd5896e : 0xf4efb0;
+    for (const id of target.cells) {
+      const { x, y } = cellCenter(id);
+      g.fillStyle(color, 0.28).lineStyle(2, color, 0.94);
+      g.fillRoundedRect(x - CELL_W / 2 + 2, y - CELL_H / 2 + 2, CELL_W - 4, CELL_H - 4, 7);
+      g.strokeRoundedRect(x - CELL_W / 2 + 2, y - CELL_H / 2 + 2, CELL_W - 4, CELL_H - 4, 7);
+    }
+    if (!target.item || !game.outdoorMode?.id) return;
+    const { x, y } = cellCenter(target.index);
+    const angle = ((target.item.rotation - 1) * Math.PI) / 2;
+    g.fillStyle(color, 0.94).fillTriangle(
+      x + 11 * Math.cos(angle),
+      y + 11 * Math.sin(angle),
+      x + 7 * Math.cos(angle + 2.3),
+      y + 7 * Math.sin(angle + 2.3),
+      x + 7 * Math.cos(angle - 2.3),
+      y + 7 * Math.sin(angle - 2.3),
+    );
+  }
+
   private paint(dt: number, at: number): void {
     const game = this.app;
     const roomAlpha = Math.max(0, Math.min(1, (this.focusMix - 0.12) * 5));
@@ -1235,6 +1292,7 @@ export class VillageScene extends Phaser.Scene {
           }
         : null,
     );
+    this.paintOutdoor();
     for (const [i, decor] of this.decorations.entries()) {
       const mine = i === game.slot;
       const friendHome = game.npcHomeSlots().includes(i);
@@ -1368,10 +1426,15 @@ export class VillageScene extends Phaser.Scene {
               this.quiet(),
             )
           : undefined;
+      const hop = game.hopVisual;
+      const progress = hop && !this.quiet() ? Math.min(1, (game.t - hop.at) / 0.2) : 1;
+      const back = 1 - progress;
+      const x = hop && back ? game.p.x + (hop.from.x - hop.to.x) * back : game.p.x;
+      const y = hop && back ? game.p.y + (hop.from.y - hop.to.y) * back : game.p.y;
       this.showActor(
         'player',
-        game.p.x,
-        game.p.y,
+        x,
+        y,
         kind,
         color,
         this.travel,
@@ -1383,6 +1446,7 @@ export class VillageScene extends Phaser.Scene {
         dt,
         game.riding,
         game.petShown,
+        back ? Math.sin(progress * Math.PI) * 15 : 0,
       );
     }
 

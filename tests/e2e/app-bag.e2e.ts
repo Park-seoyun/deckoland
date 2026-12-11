@@ -52,3 +52,44 @@ for (const hasTouch of [false, true]) {
     });
   });
 }
+
+test('compact storage confirms pet and outdoor furniture use without dropping either feature', async ({ page }) => {
+  const id = '04d1c000000000000000000000000000';
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?test&intro&app');
+  await page.waitForFunction(() => document.getElementById('loading')!.hidden);
+  await page.evaluate((id) => {
+    const title = '카멜레온과 쉬는 섬';
+    localStorage.setItem('deckoland-worlds', JSON.stringify({ [id]: { id, title, mode: 'solo' } }));
+    localStorage.setItem(
+      `deckoland-solo-${id}`,
+      JSON.stringify({
+        name: '솔이',
+        map: { version: 4, seed: id, family: 'inlet' },
+        pocket: { seeds: 12, saplings: 0, benches: 0, mats: 0, chameleons: 1, outdoor: { 'picnic-basket': 1 } },
+      }),
+    );
+  }, id);
+  await page.reload();
+  await page.getByRole('button', { name: '카멜레온과 쉬는 섬' }).click();
+  await expect(page.locator('#arrival')).toBeHidden();
+  await page.locator('#app-village').click();
+  await expect.poll(() => page.evaluate(() => window.deckoTest.avatar()?.pet ?? null)).not.toBeNull();
+  await page.locator('#dockBag').click();
+  await page.locator('#bagSlots [data-bag-cell]:has([data-item="chameleon"])').click();
+  await expect(page.locator('#itemAskText')).toContainText('쉬게 할까요?');
+  await page.locator('#itemAskNo').click();
+  expect(await page.evaluate(() => window.deckoTest.get().pet)).toBe(true);
+  await page.locator('#bagSlots [data-bag-cell]:has([data-item="chameleon"])').click();
+  await page.locator('#itemAskYes').click();
+  await expect(page.locator('#drawer')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.deckoTest.avatar()?.pet ?? null)).toBeNull();
+
+  await page.locator('#dockBag').click();
+  await page.locator('#bagSlots [data-bag-cell]:has([data-item="outdoor:picnic-basket"])').click();
+  await expect(page.locator('#itemAskText')).toContainText('놓을까요?');
+  await page.locator('#itemAskYes').click();
+  await expect(page.locator('#drawer')).toBeHidden();
+  await expect(page.locator('#outdoorCancel')).toBeVisible();
+});
