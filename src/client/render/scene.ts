@@ -20,7 +20,7 @@ import { anglingPose } from './angling-pose';
 import { DESK_FRAME, frameFor, IMAGES, type ImageKey, SPRITES } from './atlas';
 import { VillageCamera } from './camera';
 import { cartAnchors, paintCart } from './cart-art';
-import { ClimbView } from './climb-view';
+import { type ClimbPeer, ClimbView } from './climb-view';
 import { GardenPainter } from './garden';
 import { bakeTools, type HeldTool, TOOL_GRIP, TOOL_SIZE, toolPose } from './held-tool-art';
 import { HutView } from './hut-view';
@@ -126,6 +126,9 @@ export class VillageScene extends Phaser.Scene {
   private climbShown = false;
   private climbEndAt = 0;
   private climbLabel = '';
+  /** Other climbers on the tree, eased between their reports; portraits cached by look. */
+  private climbPeers = new Map<string, ClimbPeer>();
+  private climbSprites = new Map<string, HTMLCanvasElement>();
   private squirrelSaid: string | null = null;
   private hutShown = false;
   private hutEndAt = 0;
@@ -161,6 +164,32 @@ export class VillageScene extends Phaser.Scene {
     return this.client.game;
   }
 
+  /** Shared villages: everyone else on the tree, easing toward the spot they last reported. */
+  private climbOthers(dt: number): ClimbPeer[] {
+    const game = this.app;
+    const ease = this.quiet() ? 1 : 1 - Math.exp(-dt * 14);
+    const seen = new Set<string>();
+    for (const m of game.peers.values()) {
+      if (!m.climb || m.busy) continue;
+      seen.add(m.id);
+      const look = `${m.kind}|${m.accessory}|${m.color}`;
+      let sprite = this.climbSprites.get(look);
+      if (!sprite) {
+        sprite = document.createElement('canvas');
+        sprite.width = sprite.height = 128;
+        this.client.painter.portrait(sprite, m.kind, m.accessory, m.color);
+        this.climbSprites.set(look, sprite);
+      }
+      const old = this.climbPeers.get(m.id);
+      const x = old ? old.x + (m.climb.x - old.x) * ease : m.climb.x;
+      const y = old ? old.y + (m.climb.y - old.y) * ease : m.climb.y;
+      const face = old && Math.abs(m.climb.x - old.x) > 0.02 ? (m.climb.x > old.x ? 1 : -1) : (old?.face ?? 1);
+      this.climbPeers.set(m.id, { name: m.name, x, y, face, sprite });
+    }
+    for (const id of this.climbPeers.keys()) if (!seen.has(id)) this.climbPeers.delete(id);
+    return [...this.climbPeers.values()];
+  }
+
   /** The snake hut runs over the world: same keys, stick and pad, its own canvas. */
   /** The acorn tree climb, also over the world: move, jump and climb with keys, stick or pad. */
   private updateClimb(dt: number): void {
@@ -192,7 +221,7 @@ export class VillageScene extends Phaser.Scene {
     const stick = axis && Math.hypot(axis.x, axis.y) > 0.3 ? axis : null;
     if (!game.modal)
       stepClimb(run, { x: stick ? stick.x : right - left, y: stick ? -stick.y : up - down, jump: input.jumpHeld }, dt);
-    this.climbView?.draw(run, game.t, dt, this.quiet());
+    this.climbView?.draw(run, game.t, dt, this.quiet(), this.climbOthers(dt));
     const height = Math.max(0, Math.floor(run.y));
     const rests = CLIMB_COURSE.rests.length;
     const label =
@@ -1467,7 +1496,7 @@ export class VillageScene extends Phaser.Scene {
 
     for (const id of this.actors.keys()) if (id.startsWith('peer:') && !game.peers.has(id.slice(5))) this.hideActor(id);
     for (const m of game.peers.values()) {
-      if (m.busy || !Number.isFinite(m.x) || !Number.isFinite(m.y)) {
+      if (m.busy || m.climb || !Number.isFinite(m.x) || !Number.isFinite(m.y)) {
         this.hideActor(`peer:${m.id}`);
         continue;
       }

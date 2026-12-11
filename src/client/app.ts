@@ -108,6 +108,8 @@ export type ModalName =
   | 'mail';
 export type ActionKey =
   | 'rename'
+  | 'climb-start'
+  | 'climb-finish'
   | 'home-enter'
   | 'eat'
   | 'walk-start'
@@ -539,7 +541,7 @@ export class Game {
     if (this.hut || this.climb || this.indoors || this.arriving) return;
     // Talking again while it asks is the same as saying yes.
     if (this.squirrelTalk === 'ask' || this.squirrelTalk === 'rules') return void this.enterClimb();
-    this.squirrelTalk = this.owner || !this.soloId ? 'solo' : 'ask';
+    this.squirrelTalk = this.owner || this.soloId ? 'ask' : 'solo';
   }
 
   /** Dami stops talking when the Decko walks off or anything else takes over the screen. */
@@ -551,7 +553,9 @@ export class Game {
   }
 
   enterClimb(): void {
-    if (this.hut || this.climb || this.indoors || this.arriving || this.owner || !this.soloId) return;
+    if (this.hut || this.climb || this.indoors || this.arriving || (!this.owner && !this.soloId)) return;
+    // Shared villages: the server records the start, so it can check the climb before paying.
+    if (this.owner && !this.locationAction('climb-start')) return;
     if (this.tool === 'rod') this.cancelFishing();
     this.tool = 'hand';
     this.farmSelection = null;
@@ -568,10 +572,16 @@ export class Game {
   leaveClimb(): void {
     const run = this.climb;
     if (!run) return;
-    this.climb = null;
     this.p = this.layout.walking.arrival({ x: CLIMB_NPC.x, y: CLIMB_NPC.y + 14 }, (x, y) => this.isClear(x, y));
     this.vx = this.vy = 0;
-    if (run.status === 'done') {
+    // Shared villages: the server pays (or says why not) and its result shows the notice. The finish
+    // goes out while the last spot on the tree is still being sent, then the move clears the climb.
+    if (this.owner && run.status === 'done') this.locationAction('climb-finish');
+    this.climb = null;
+    if (this.owner) {
+      if (run.status !== 'done') this.notice('나무에서 내려왔어요. 다람이가 기다리고 있어요.');
+      this.publish(true);
+    } else if (run.status === 'done') {
       this.state.coins += CLIMB_REWARD;
       const gain = award(this.state, 'climb', this.worldNow());
       this.save();
@@ -1705,6 +1715,9 @@ export class Game {
       ...(this.idle === 'sleeping' ? { sleeping: true } : {}),
       ...(this.riding ? { riding: true } : {}),
       ...(this.petShown ? { pet: true } : {}),
+      ...(this.climb
+        ? { climb: { x: Math.round(this.climb.x * 100) / 100, y: Math.round(this.climb.y * 100) / 100 } }
+        : {}),
     });
     if (!force && (packet === this.lastPacket || Date.now() - this.sentAt < 95)) return;
     this.sentAt = Date.now();

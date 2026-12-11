@@ -2,6 +2,15 @@
 import { CLIMB_WIDTH, type ClimbRun, type Ledge, type Vine } from '../../shared/climb';
 import { acorn, paintSquirrel } from './squirrel-art';
 
+/** Another resident on the same tree in a shared village: drawn see-through, never in the way. */
+export interface ClimbPeer {
+  name: string;
+  x: number;
+  y: number;
+  face: 1 | -1;
+  sprite: HTMLCanvasElement;
+}
+
 const SHELVES = ['#e8a65a', '#f0d3a0', '#d9824a', '#e9c27a'];
 
 export class ClimbView {
@@ -14,7 +23,7 @@ export class ClimbView {
     private readonly decko: HTMLCanvasElement,
   ) {}
 
-  draw(run: ClimbRun, t: number, dt: number, reducedMotion: boolean): void {
+  draw(run: ClimbRun, t: number, dt: number, reducedMotion: boolean, others: readonly ClimbPeer[] = []): void {
     const canvas = this.canvas;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const box = canvas.getBoundingClientRect();
@@ -129,9 +138,36 @@ export class ClimbView {
       acorn(g, X(goal.x), Y(goal.y + 0.75) + bob, s * 0.55, true);
     }
 
+    // Other climbers, faint and named, behind the player's own Decko.
+    const sprite = s * 1.45;
+    if (others.length) {
+      g.save();
+      g.font = `600 ${Math.round(Math.max(11, s * 0.32))}px system-ui, sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'bottom';
+      for (const o of others) {
+        if (!visible(o.y)) continue;
+        const px = X(o.x);
+        const py = Y(o.y);
+        g.globalAlpha = 0.45;
+        g.save();
+        g.translate(px, py);
+        if (o.face < 0) g.scale(-1, 1);
+        g.drawImage(o.sprite, -sprite / 2, -sprite * 0.75, sprite, sprite);
+        g.restore();
+        g.globalAlpha = 0.85;
+        const ty = py - sprite * 0.78;
+        g.lineWidth = Math.max(2, s * 0.08);
+        g.strokeStyle = 'rgba(40, 28, 18, 0.7)';
+        g.strokeText(o.name, px, ty);
+        g.fillStyle = '#fffaf0';
+        g.fillText(o.name, px, ty);
+      }
+      g.restore();
+    }
+
     // The Decko: a little squash on landing, flipped to face where it goes.
     const squash = reducedMotion ? 0 : Math.max(0, 1 - run.landed / 0.16) * 0.22;
-    const sprite = s * 1.45;
     const dx = X(run.x);
     const dy = Y(run.y);
     g.save();

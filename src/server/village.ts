@@ -4,6 +4,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { z } from 'zod';
 import { avatarColor } from '../shared/avatar';
+import { followClimb, validClimbSpot } from '../shared/climb';
 import {
   CHAT_COOLDOWN_MS,
   CHAT_MAX_LENGTH,
@@ -747,6 +748,11 @@ export class VillageSpace extends DurableObject<VillageEnv> {
       const riding = !!move.data.riding && user.profile.pocket.carts > 0;
       // Likewise the chameleon on the head.
       const pet = !!move.data.pet && user.profile.pocket.chameleons > 0;
+      // A spot on the tree counts only for a climb the server let start, and stays on the tree.
+      const spot = move.data.climb;
+      const climbing = !!player.climb && !!spot && validClimbSpot(spot.x, spot.y);
+      const cx = climbing ? Math.round(spot.x * 100) / 100 : 0;
+      const cy = climbing ? Math.round(spot.y * 100) / 100 : 0;
       if (
         !validPosition(rawX, villageMap.bounds.x, villageMap.width) ||
         !validPosition(rawY, villageMap.bounds.y, villageMap.bounds.y + villageMap.bounds.h)
@@ -778,7 +784,9 @@ export class VillageSpace extends DurableObject<VillageEnv> {
           player.y === y &&
           !!player.sleeping === sleeping &&
           !!player.riding === riding &&
-          !!player.pet === pet)
+          !!player.pet === pet &&
+          climbing === !!player.climb &&
+          (!climbing || (player.climb!.x === cx && player.climb!.y === cy)))
       )
         return;
       player.x = x;
@@ -788,6 +796,8 @@ export class VillageSpace extends DurableObject<VillageEnv> {
       else delete player.riding;
       if (pet) player.pet = true;
       else delete player.pet;
+      if (climbing) followClimb(player.climb!, cx, cy, time);
+      else delete player.climb;
       ws.serializeAttachment(attachment);
       this.share({ type: 'presence', ...presence(user, time) }, ws);
       return;

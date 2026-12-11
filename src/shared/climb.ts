@@ -1,4 +1,4 @@
-// The acorn tree climb: a solo jump map reached by talking to the squirrel at the tree's foot.
+// The acorn tree climb: a jump map reached by talking to the squirrel at the tree's foot, solo or shared.
 // A side view in tile units with y as height above the ground (up is positive). The course is fixed
 // and the physics is deterministic, so tests can prove every step of the route can be made.
 import type { Rect } from './map';
@@ -354,4 +354,63 @@ export function placeClimber(run: ClimbRun, ledge: number, x?: number): void {
   run.wasUp = false;
   run.upTap = false;
   run.carry = 0;
+}
+
+// ---- Shared villages: the server follows each climber's reported spot and pays only for a
+// believable climb. The physics runs on the client, so the checks are loose but cheap to keep.
+
+/** No route up can be done faster than this (about 55 jumps and climbs). */
+export const CLIMB_MIN_SECONDS = 25;
+/** How close to the squirrel a Decko must stand to be let up the tree. */
+export const CLIMB_REACH = 140;
+/** Upward reach between two reports: one jump's height plus a jump's top speed for the gap. */
+const RISE_SLACK = 2.5;
+const RISE_PER_SECOND = 6;
+
+export interface ClimbTrack {
+  x: number;
+  y: number;
+  startedAt: number;
+  lastAt: number;
+  best: number;
+  /** Set once a report rose faster than any jump could; the run can no longer be paid. */
+  tainted?: true;
+}
+
+export function startClimbTrack(now: number): ClimbTrack {
+  return { x: 0.9, y: 0, startedAt: now, lastAt: now, best: 0 };
+}
+
+/** A spot on the tree is inside the bark and below the sky above the crown. */
+export function validClimbSpot(x: unknown, y: unknown, course: ClimbCourse = CLIMB_COURSE): boolean {
+  return (
+    typeof x === 'number' &&
+    typeof y === 'number' &&
+    Number.isFinite(x) &&
+    Number.isFinite(y) &&
+    x >= 0 &&
+    x <= CLIMB_WIDTH &&
+    y >= -0.5 &&
+    y <= course.top + 3
+  );
+}
+
+/** Takes a reported spot; a rise faster than the physics allows taints the run. */
+export function followClimb(track: ClimbTrack, x: number, y: number, now: number): void {
+  const dt = Math.min(2, Math.max(0, (now - track.lastAt) / 1000));
+  if (y - track.y > RISE_SLACK + RISE_PER_SECOND * dt) track.tainted = true;
+  track.x = x;
+  track.y = y;
+  track.lastAt = now;
+  if (!track.tainted) track.best = Math.max(track.best, y);
+}
+
+/** Why a finished climb is not paid, or null when it is. */
+export function climbRefusal(track: ClimbTrack | undefined, now: number, course = CLIMB_COURSE): string | null {
+  if (!track) return '다람이에게 말을 걸고 올라가 주세요.';
+  if (track.tainted) return '나무를 너무 빨리 올라왔어요. 다시 처음부터 올라가 볼래요?';
+  if (track.best < course.top - 0.05 || track.y < course.top - 0.05) return '아직 꼭대기에 닿지 않았어요.';
+  if (now - track.startedAt < CLIMB_MIN_SECONDS * 1000)
+    return '나무를 너무 빨리 올라왔어요. 다시 처음부터 올라가 볼래요?';
+  return null;
 }

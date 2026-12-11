@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SignJWT } from 'jose';
 import type { AccountState } from '../../src/shared/account';
+import { CLIMB_NPC } from '../../src/shared/climb';
 import { GROW_MS, MAX_PLAYERS } from '../../src/shared/content';
 import { farmWeather } from '../../src/shared/farm-weather';
 import { CROP_IDS, CROPS } from '../../src/shared/farming';
@@ -619,6 +620,27 @@ test('idle presence and automatic work are live-only; entering requires the play
   a.send({ type: 'move', x: 606, y: 451, pet: true });
   const bareHead = await b.get('presence', (m) => m.id === A.id && m.x === 606);
   expect(Object.hasOwn(bareHead, 'pet')).toBe(false);
+  // A spot on the acorn tree is dropped until the server lets the climb start by the squirrel.
+  a.send({ type: 'move', x: 608, y: 451, climb: { x: 3, y: 2 } });
+  const ground = await b.get('presence', (m) => m.id === A.id && m.x === 608);
+  expect(Object.hasOwn(ground, 'climb')).toBe(false);
+  expect((await a.action('far-climb', 'climb-start')).ok).toBe(false);
+  const foot = { x: CLIMB_NPC.x, y: CLIMB_NPC.y + 14 };
+  a.move(foot.x, foot.y);
+  await b.get('presence', (m) => m.id === A.id && m.x === foot.x);
+  expect((await a.action('climb', 'climb-start')).ok).toBe(true);
+  a.send({ type: 'move', ...foot, climb: { x: 2.5, y: 1.6 } });
+  const up = await b.get<{ id: string; climb?: { x: number; y: number } }>(
+    'presence',
+    (m) => m.id === A.id && m.climb?.y === 1.6,
+  );
+  expect(up.climb).toEqual({ x: 2.5, y: 1.6 });
+  // Leaving early pays nothing and brings the Decko back to the path for everyone.
+  const early = await a.action('early', 'climb-finish');
+  expect(early.ok).toBe(false);
+  expect(early.self.coins).toBe(A.self.coins);
+  const down = await b.get('presence', (m) => m.id === A.id && !m.climb && m.x === foot.x);
+  expect(Object.hasOwn(down, 'climb')).toBe(false);
   expect((await a.action('far', 'auto-work-start')).ok).toBe(false);
   a.move(448, 435);
   const entered = await a.action('work', 'auto-work-start');

@@ -423,6 +423,9 @@ function onResult(game: Game, m: ResultMessage, hooks: NetHooks): void {
   if (m.ok && action === 'farm' && op && index) game.tendedFarm(op, Number(index));
   if (action === 'rename') hooks.profileChanged?.(m.message ?? '', !!m.ok);
   if (m.ok && action === 'style' && game.modal === 'style') hooks.closePanel();
+  // The tree let nobody up: step back down to the squirrel without a second notice.
+  if (!m.ok && action === 'climb-start' && game.climb) game.climb = null;
+  if (m.ok && action === 'climb-finish') game.sound.beep(880, 0.12);
   if (m.ok && (action === 'plant' || action === 'harvest' || action === 'place-pot'))
     game.sound.beep(action === 'plant' ? 430 : 610, 0.065);
 }
@@ -438,4 +441,5 @@ function onEffect(game: Game, m: EffectMessage): void {
     if (distance(game.p, { x: m.x!, y: m.y! }) < 250) game.noteEvent(`${who}님이 인사했어요.`);
   }
   if (action === 'place-pot') game.noteEvent(`${who}님이 집 앞에 화분을 놓았어요.`);
+  if (action === 'climb-finish') game.noteEvent(`${who}님이 도토리나무 꼭대기에 올랐어요!`);
 }

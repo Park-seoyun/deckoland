@@ -170,3 +170,75 @@ test('touch: the jump button and stick climb on a phone', async ({ browser, base
     await context.close();
   }
 });
+
+async function enterShared(page: Page, name: string): Promise<string> {
+  await page.fill('#arrival-name', name);
+  await page.locator('[name="arrival-kind"][value="red"]').check();
+  await page.click('#world-submit');
+  await expect(page.locator('#arrival')).toBeHidden({ timeout: 12_000 });
+  return page.evaluate(() => window.deckoTest.get().activeRoom);
+}
+
+test('in a shared village everyone climbs the same tree, sees each other there, and the server checks the prize', async ({
+  browser,
+}, info) => {
+  test.setTimeout(150_000);
+  const first = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const second = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    const a = await first.newPage();
+    const b = await second.newPage();
+    await a.goto('/?test&intro');
+    await b.goto('/?test&intro');
+    await a.click('#arrival-new');
+    await a.fill('#world-name', '도토리 마을');
+    const room = await enterShared(a, '풀잎');
+    await b.fill('#arrival-code', room);
+    await b.click('#arrival-join');
+    await enterShared(b, '민트');
+    const peer = (page: Page, name: string) =>
+      page.evaluate((name) => window.deckoTest.get().peers.find((p) => p.name === name) ?? null, name);
+
+    // Dami lets residents of a shared village up the tree too.
+    await walkToSquirrel(a);
+    await a.keyboard.press('e');
+    await expect(a.locator('#climbStart')).toBeVisible();
+    await a.locator('#climbStart').click();
+    await expect(a.locator('#climb')).toBeVisible();
+    await a.keyboard.down('ArrowRight');
+    await a.keyboard.down('ArrowUp');
+    await expect.poll(async () => (await climbState(a))!.y).toBeGreaterThan(0.8);
+    await a.keyboard.up('ArrowRight');
+    await a.keyboard.up('ArrowUp');
+    // The other resident sees the climber on the tree, not on the path.
+    await expect.poll(async () => (await peer(b, '풀잎'))?.climb?.y ?? 0).toBeGreaterThan(0.5);
+
+    await walkToSquirrel(b);
+    await b.screenshot({ path: info.outputPath('shared-climb-village.png') });
+    await b.keyboard.press('e');
+    await b.locator('#climbStart').click();
+    await expect(b.locator('#climb')).toBeVisible();
+    await b.waitForTimeout(400);
+    await b.screenshot({ path: info.outputPath('shared-climb-tree.png') });
+    await expect.poll(async () => (await peer(a, '민트'))?.climb).toBeTruthy();
+
+    // A climber dropped straight onto the crown gets nothing: the server saw no climb up there.
+    const coins = await a.evaluate(() => window.deckoTest.get().coins);
+    await a.evaluate(() => {
+      const run = window.deckoTest.climb()!;
+      Object.assign(run, { x: run.course.goal.x, y: run.course.top + 1.5, vx: 0, vy: 0, ground: -1, vine: -1 });
+    });
+    await expect(a.locator('#climb')).toBeHidden();
+    await expect(a.locator('#note')).toContainText('너무 빨리');
+    expect(await a.evaluate(() => window.deckoTest.get().coins)).toBe(coins);
+    await expect.poll(async () => (await peer(b, '풀잎'))?.climb ?? null).toBeNull();
+
+    // Esc brings the other climber back down too.
+    await b.keyboard.press('Escape');
+    await expect(b.locator('#climb')).toBeHidden();
+    await expect.poll(async () => (await peer(a, '민트'))?.climb ?? null).toBeNull();
+  } finally {
+    await first.close();
+    await second.close();
+  }
+});

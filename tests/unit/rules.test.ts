@@ -12,6 +12,7 @@ import {
   settleHome,
   type User,
 } from '../../src/server/rules';
+import { CLIMB_COURSE, CLIMB_MIN_SECONDS, CLIMB_NPC, CLIMB_REWARD, followClimb } from '../../src/shared/climb';
 import { FOCUS_MS, GROW_MS } from '../../src/shared/content';
 import { castLine, FISH } from '../../src/shared/fishing';
 import { cellAt, groundKind } from '../../src/shared/gardening';
@@ -249,5 +250,59 @@ describe('eating', () => {
     expect(user.profile.fruit).toBe(1);
     expect(user.profile.hunger).toBeGreaterThan(40);
     expect(act(user, space, 'eat', 3000, { food: 'stone' }).result).toMatchObject({ ok: false });
+  });
+});
+
+describe('acorn tree climb in a shared village', () => {
+  /** Reports a steady climb to the crown, one spot every 100 ms over `seconds`. */
+  const climbTo = (user: User, from: number, seconds: number) => {
+    const steps = seconds * 10;
+    for (let i = 1; i <= steps; i++) followClimb(user.player.climb!, 6, (CLIMB_COURSE.top * i) / steps, from + i * 100);
+    return from + steps * 100;
+  };
+
+  test('only a Decko by the squirrel may start, and others see it on the tree', () => {
+    const far = playerAt(0, 0);
+    expect(act(far.user, far.space, 'climb-start', 1000).result.ok).toBe(false);
+    expect(far.user.player.climb).toBeUndefined();
+
+    const { user, space } = playerAt(CLIMB_NPC.x, CLIMB_NPC.y + 14);
+    const start = act(user, space, 'climb-start', 1000);
+    expect(start).toMatchObject({ refreshPresence: true, result: { ok: true } });
+    followClimb(user.player.climb!, 3.2, 1.6, 1500);
+    expect(presence(user, 1500).climb).toEqual({ x: 3.2, y: 1.6 });
+  });
+
+  test('a believable climb to the crown pays coins and experience once', () => {
+    const { user, space } = playerAt(CLIMB_NPC.x, CLIMB_NPC.y, 5);
+    act(user, space, 'climb-start', 1000);
+    const end = climbTo(user, 1000, CLIMB_MIN_SECONDS + 5);
+    const xp = user.profile.xp;
+    const done = act(user, space, 'climb-finish', end);
+    expect(done.result.ok).toBe(true);
+    expect(user.profile.coins).toBe(5 + CLIMB_REWARD);
+    expect(user.profile.xp).toBeGreaterThan(xp);
+    expect(user.player.climb).toBeUndefined();
+    expect(act(user, space, 'climb-finish', end + 10).result.ok).toBe(false);
+    expect(user.profile.coins).toBe(5 + CLIMB_REWARD);
+  });
+
+  test('a jump straight to the top, a rush or a finish below the crown is not paid', () => {
+    const teleport = playerAt(CLIMB_NPC.x, CLIMB_NPC.y, 5);
+    act(teleport.user, teleport.space, 'climb-start', 1000);
+    followClimb(teleport.user.player.climb!, 6, CLIMB_COURSE.top, 60_000);
+    expect(act(teleport.user, teleport.space, 'climb-finish', 61_000).result.ok).toBe(false);
+
+    const rush = playerAt(CLIMB_NPC.x, CLIMB_NPC.y, 5);
+    act(rush.user, rush.space, 'climb-start', 1000);
+    const end = climbTo(rush.user, 1000, CLIMB_MIN_SECONDS - 10);
+    expect(act(rush.user, rush.space, 'climb-finish', end).result.ok).toBe(false);
+
+    const short = playerAt(CLIMB_NPC.x, CLIMB_NPC.y, 5);
+    act(short.user, short.space, 'climb-start', 1000);
+    const at = climbTo(short.user, 1000, CLIMB_MIN_SECONDS + 5);
+    followClimb(short.user.player.climb!, 6, 40.6, at + 100);
+    expect(act(short.user, short.space, 'climb-finish', at + 200).result.ok).toBe(false);
+    for (const p of [teleport, rush, short]) expect(p.user.profile.coins).toBe(5);
   });
 });

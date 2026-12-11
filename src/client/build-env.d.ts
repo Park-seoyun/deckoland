@@ -54,7 +54,7 @@ interface DeckoTestSnapshot {
   friends: { id: string; slot: number; x: number; y: number; mode: string; visible: boolean }[];
   peers: Pick<
     import('../shared/protocol').Presence,
-    'id' | 'name' | 'x' | 'y' | 'busy' | 'sleeping' | 'riding' | 'pet' | 'autoWorking'
+    'id' | 'name' | 'x' | 'y' | 'busy' | 'sleeping' | 'riding' | 'pet' | 'climb' | 'autoWorking'
   >[];
   cam: { x: number; y: number } | null;
   scale: number;

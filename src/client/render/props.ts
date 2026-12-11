@@ -1,4 +1,5 @@
 // The 2D overlay above the Phaser canvas: name tags and particle bursts.
+import { CLIMB_ART, CLIMB_NPC } from '../../shared/climb';
 import { outdoorFromKey } from '../../shared/outdoor-catalog';
 import { type Point, villageMap } from '../../shared/village';
 import type { Game } from '../app';
@@ -288,8 +289,16 @@ export class PropsPainter {
       }
     }
 
+    // Climbers are up the acorn tree, not on the path: the tree says who is climbing it.
+    const climbers = [...game.peers.values()].filter((m) => m.climb && !m.busy).map((m) => m.name);
+    if (climbers.length && distance(game.p, CLIMB_NPC) < 420) {
+      const names =
+        climbers.length > 2 ? `${climbers.slice(0, 2).join(', ')} 외 ${climbers.length - 2}명` : climbers.join(', ');
+      this.tag(`나무 타는 중: ${names}`, CLIMB_NPC.x, CLIMB_ART.y - 6);
+    }
+
     for (const m of game.peers.values()) {
-      if (m.busy || m.drawX == null || m.drawY == null) continue;
+      if (m.busy || m.climb || m.drawX == null || m.drawY == null) continue;
       if (m.sleeping) this.snooze(m.drawX, m.drawY, m.kind, game.t, view.quiet);
       if (distance(game.p, { x: m.drawX, y: m.drawY }) >= 310) continue;
       this.tag(m.name, m.drawX, m.drawY - 62);

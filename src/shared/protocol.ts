@@ -17,6 +17,8 @@ export const moveFields = z.object({
   sleeping: z.boolean().optional(),
   riding: z.boolean().optional(),
   pet: z.boolean().optional(),
+  /** Spot on the acorn tree (tile units, y up) while climbing in a shared village. */
+  climb: z.object({ x: z.number(), y: z.number() }).optional(),
 });
 
 export const jumpMessage = z.object({
@@ -147,6 +149,8 @@ export interface Presence {
   riding?: boolean;
   /** A baby chameleon on the Decko's head (only for a resident who owns one). */
   pet?: boolean;
+  /** Climbing the acorn tree: the spot on the tree, so others see the climber there. */
+  climb?: { x: number; y: number };
   autoWorking?: boolean;
   accessory: string;
   roof: string;
