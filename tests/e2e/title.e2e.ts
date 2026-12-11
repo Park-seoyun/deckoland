@@ -132,3 +132,10 @@ test('the compact app preview opens and resumes directly inside the house', asyn
   await expect(page.locator('#focusRoom')).toBeHidden();
   await expect(page.locator('#menuToggle')).toBeVisible();
 });
+
+test('앱 창의 타이틀에는 월드 목록 버튼이 없다', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 640 });
+  await page.goto('/?test&title&app');
+  await expect(page.locator('#title')).toBeVisible();
+  await expect(page.locator('#title-worlds')).toBeHidden();
+});
